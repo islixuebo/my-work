@@ -30,6 +30,7 @@ Plan: docs/superpowers/plans/2026-11-15-jira-weekly-baseline.md
 - 未验证：DeepSeek 真实连通/周报（无用户 Key）；MongoDB 端到端（无可用 Mongo）
 
 ## 遗留
-- MongoDB 持久化端到端未跑（本环境 Docker 需 sudo 密码、无 mongod）；需在有 Mongo 的环境跑一次完整流程。
+- ~~MongoDB 持久化端到端未跑~~ 已解决（2026-11-15）：podman rootless 运行 mongo:9.0 容器（jira-mongo，端口 27017）；配置保存/读取、AI 配置、focus 均验证通过；重启环境后需 `podman start jira-mongo`。
 - Vue Vapor Mode 未启用（官方 npm 工具链未稳定），已在 main.ts 留升级点。
 - DeepSeek 真实调用待用户在「设置」页填 Key 后验证。
+- 2026-11-15 晚间 JIRA /rest/api/2/search 端点超时（直连 40s 无响应），基线生成暂时受阻；agile 端点(/sprints)正常。属外部波动，需稍后重试。
