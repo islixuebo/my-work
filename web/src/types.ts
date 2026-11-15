@@ -16,9 +16,11 @@ export interface Issue {
   statusCategory: string
   priority: string
   assignee: string
+  reporter?: string
   duedate: string
   epicKey: string
   sprintId: number
+  system: string
 }
 
 export interface KPI {
@@ -98,12 +100,21 @@ export interface FocusTask {
   sprintId: number
 }
 
-export interface PendingRequirement {
+export interface RelatedProject {
+  project: string
+  statuses: string[]
+  reporter: string
+  assignee: string
+}
+
+export interface RelatedTask {
   key: string
+  project: string
   summary: string
   status: string
   statusCategory: string
   assignee: string
+  reporter: string
   duedate: string
   epicKey: string
 }
@@ -113,7 +124,7 @@ export interface HomeSummary {
   kpi: HomeKPI | null
   focusTasks: FocusTask[]
   focusCount: number
-  pendingRequirements: PendingRequirement[]
+  relatedTasks: RelatedTask[]
 }
 
 export interface ReportResult {

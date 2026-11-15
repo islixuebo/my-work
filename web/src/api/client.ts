@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 
@@ -67,6 +67,17 @@ export const apiClient = {
   },
   browseUrl: (key: string, browse?: string) => `${browse || BROWSE}/${key}`,
 
+  getRelatedConfig: () => get<{ projects: RelatedProject[] }>('/api/related/config'),
+  updateRelatedConfig: async (projects: RelatedProject[]) => {
+    const r = await fetch('/api/related/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projects })
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as { ok: boolean; projects: RelatedProject[] }
+  },
   getAIConfig: () => get<AIConfig>('/api/ai/config'),
   updateAIConfig: async (body: { baseUrl?: string; apiKey?: string; model?: string }) => {
     const r = await fetch('/api/ai/config', {

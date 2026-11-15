@@ -54,8 +54,8 @@ func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
 	for _, i := range issues {
 		docs = append(docs, store.IssueDoc{
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
-			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee,
-			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID,
+			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
+			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
 		})
 	}
 	if err := h.st.UpsertIssues(ctx, docs); err != nil {
@@ -77,8 +77,8 @@ func (h *Handler) sprintIssuesFromCache(sprintID int) ([]jira.Issue, error) {
 	for _, d := range docs {
 		issues = append(issues, jira.Issue{
 			Key: d.Key, Project: d.Project, Summary: d.Summary, Type: d.Type, Status: d.Status,
-			StatusCategory: d.StatusCategory, Priority: d.Priority, Assignee: d.Assignee,
-			Duedate: d.Duedate, EpicKey: d.EpicKey, SprintID: d.SprintID,
+			StatusCategory: d.StatusCategory, Priority: d.Priority, Assignee: d.Assignee, Reporter: d.Reporter,
+			Duedate: d.Duedate, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System,
 		})
 	}
 	return issues, nil
@@ -188,8 +188,8 @@ func (h *Handler) CreateBaseline(c *gin.Context) {
 	for _, i := range issues {
 		docs = append(docs, store.IssueDoc{
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
-			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee,
-			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID,
+			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
+			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
 		})
 	}
 	b := &store.Baseline{
@@ -509,15 +509,17 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 
 // HomeSummary 首页总览：当前周 KPI + 重点关注任务实时详情。
 func (h *Handler) HomeSummary(c *gin.Context) {
-	// 需求未就绪清单（SDCDIGI，与用户需求分析工作直接相关），与 Sprint 无关，无论有无当前周都返回
-	pendingReqs := []gin.H{}
-	if docs, err := h.st.GetIssuesByProjectAndStatus(context.Background(), "SDCDIGI", "需求未就绪"); err == nil {
-		for _, d := range docs {
-			pendingReqs = append(pendingReqs, gin.H{
-				"key": d.Key, "summary": d.Summary, "status": d.Status,
-				"statusCategory": d.StatusCategory, "assignee": d.Assignee,
-				"duedate": d.Duedate, "epicKey": d.EpicKey,
-			})
+	// 与我相关清单（按配置：状态/报告人/经办人），与 Sprint 无关，无论有无当前周都返回
+	relatedTasks := []gin.H{}
+	if cfg, err := h.st.GetRelatedConfig(context.Background()); err == nil && len(cfg) > 0 {
+		if docs, err := h.st.GetRelatedIssues(context.Background(), cfg); err == nil {
+			for _, d := range docs {
+				relatedTasks = append(relatedTasks, gin.H{
+					"key": d.Key, "project": d.Project, "summary": d.Summary, "status": d.Status,
+					"statusCategory": d.StatusCategory, "assignee": d.Assignee, "reporter": d.Reporter,
+					"duedate": d.Duedate, "epicKey": d.EpicKey,
+				})
+			}
 		}
 	}
 
@@ -532,7 +534,7 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 	}
 	cur, ok := reconcile.CurrentSprint(rs, time.Now())
 	if !ok {
-		c.JSON(http.StatusOK, gin.H{"currentSprint": nil, "kpi": nil, "focusTasks": []gin.H{}, "focusCount": 0, "pendingRequirements": pendingReqs})
+		c.JSON(http.StatusOK, gin.H{"currentSprint": nil, "kpi": nil, "focusTasks": []gin.H{}, "focusCount": 0, "relatedTasks": relatedTasks})
 		return
 	}
 
@@ -580,8 +582,22 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 		"kpi":                 kpiOut,
 		"focusTasks":          focusTasks,
 		"focusCount":          len(focusTasks),
-		"pendingRequirements": pendingReqs,
+		"relatedTasks":        relatedTasks,
 	})
+}
+
+// issueOut 把大表文档转为 API 输出结构。
+func issueOut(docs []store.IssueDoc) []gin.H {
+	out := make([]gin.H, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, gin.H{
+			"key": d.Key, "project": d.Project, "summary": d.Summary, "type": d.Type,
+			"status": d.Status, "statusCategory": d.StatusCategory, "priority": d.Priority,
+			"assignee": d.Assignee, "reporter": d.Reporter, "duedate": d.Duedate, "epicKey": d.EpicKey, "sprintId": d.SprintID,
+			"system": d.System,
+		})
+	}
+	return out
 }
 
 // listProjectIssues 返回指定项目的全部任务（读大表）。
@@ -591,15 +607,57 @@ func (h *Handler) listProjectIssues(c *gin.Context, project string) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	out := make([]gin.H, 0, len(docs))
-	for _, d := range docs {
-		out = append(out, gin.H{
-			"key": d.Key, "project": d.Project, "summary": d.Summary, "type": d.Type,
-			"status": d.Status, "statusCategory": d.StatusCategory, "priority": d.Priority,
-			"assignee": d.Assignee, "duedate": d.Duedate, "epicKey": d.EpicKey, "sprintId": d.SprintID,
-		})
+	c.JSON(http.StatusOK, issueOut(docs))
+}
+
+// ListMyIssues 返回当前用户相关的全部任务（经办人或报告人，跨项目，读大表）。
+// 当前用户名实时查 /rest/api/2/myself；JIRA 不可达时降级用首次成功后缓存的 displayName。
+func (h *Handler) ListMyIssues(c *gin.Context) {
+	ctx := context.Background()
+	user, err := h.jc.CurrentUser()
+	if err != nil {
+		if user, _ = h.st.GetMyselfName(ctx); user == "" {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "无法获取当前用户（JIRA 不可达且无缓存），请先在配置管理页测试连接"})
+			return
+		}
+	} else {
+		_ = h.st.SaveMyselfName(ctx, user)
 	}
-	c.JSON(http.StatusOK, out)
+	docs, err := h.st.GetIssuesByUser(ctx, user)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user": user, "issues": issueOut(docs)})
+}
+
+// GetRelatedConfig 返回「与我相关」配置；未配置时返回默认（SDCDIGI 需求未就绪）。
+func (h *Handler) GetRelatedConfig(c *gin.Context) {
+	projects, err := h.st.GetRelatedConfig(context.Background())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if projects == nil {
+		projects = []store.RelatedProject{{Project: "SDCDIGI", Statuses: []string{"需求未就绪"}}}
+	}
+	c.JSON(http.StatusOK, gin.H{"projects": projects})
+}
+
+// PutRelatedConfig 保存「与我相关」配置。
+func (h *Handler) PutRelatedConfig(c *gin.Context) {
+	var body struct {
+		Projects []store.RelatedProject `json:"projects"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.st.SaveRelatedConfig(context.Background(), body.Projects); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "projects": body.Projects})
 }
 
 // ListRequirements 返回 SDCDN（数字化&AI需求）项目的全部任务（读大表）。
@@ -610,6 +668,7 @@ func (h *Handler) ListDigitalProjects(c *gin.Context) { h.listProjectIssues(c, "
 
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/sync", h.Sync)
+	r.GET("/api/my-issues", h.ListMyIssues)
 	r.GET("/api/requirements", h.ListRequirements)
 	r.GET("/api/digital-projects", h.ListDigitalProjects)
 	r.GET("/api/home/summary", h.HomeSummary)
@@ -626,6 +685,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/config/test", h.TestConfig)
 	r.GET("/api/ai/config", h.GetAIConfig)
 	r.PUT("/api/ai/config", h.PutAIConfig)
+	r.GET("/api/related/config", h.GetRelatedConfig)
+	r.PUT("/api/related/config", h.PutRelatedConfig)
 	r.POST("/api/ai/config/test", h.TestAIConfig)
 	r.POST("/api/ai/models", h.ListAIModels)
 	r.POST("/api/sprints/:id/report", h.GenerateReport)

@@ -18,9 +18,11 @@ type IssueDoc struct {
 	StatusCategory string `bson:"statusCategory"`
 	Priority       string `bson:"priority"`
 	Assignee       string `bson:"assignee"`
+	Reporter       string `bson:"reporter"`
 	Duedate        string `bson:"duedate"`
 	EpicKey        string `bson:"epicKey"`
 	SprintID       int    `bson:"sprintId"`
+	System         string `bson:"system"`
 }
 
 type Baseline struct {
@@ -223,6 +225,60 @@ func (s *Store) GetIssuesBySprint(ctx context.Context, sprintID int) ([]IssueDoc
 	return docs, nil
 }
 
+// RelatedProject 是单个项目的「与我相关」过滤配置：状态集合 / 报告人 / 经办人，任一命中即相关。
+type RelatedProject struct {
+	Project  string   `bson:"project"  json:"project"`
+	Statuses []string `bson:"statuses" json:"statuses"`
+	Reporter string   `bson:"reporter" json:"reporter"`
+	Assignee string   `bson:"assignee" json:"assignee"`
+}
+
+// GetRelatedConfig / SaveRelatedConfig：「与我相关」配置，单条记录 _id=related。
+func (s *Store) GetRelatedConfig(ctx context.Context) ([]RelatedProject, error) {
+	var doc struct {
+		Projects []RelatedProject `bson:"projects"`
+	}
+	err := s.jiraConfig.FindOne(ctx, bson.M{"_id": "related"}).Decode(&doc)
+	if err == mongo.ErrNoDocuments {
+		return nil, nil
+	}
+	return doc.Projects, err
+}
+
+func (s *Store) SaveRelatedConfig(ctx context.Context, projects []RelatedProject) error {
+	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "related"},
+		bson.M{"$set": bson.M{"projects": projects}}, options.Update().SetUpsert(true))
+	return err
+}
+
+// GetRelatedIssues 按「与我相关」配置查大表（各条件任一命中，$or 聚合）。
+func (s *Store) GetRelatedIssues(ctx context.Context, projects []RelatedProject) ([]IssueDoc, error) {
+	conds := make([]bson.M, 0, 8)
+	for _, p := range projects {
+		if len(p.Statuses) > 0 {
+			conds = append(conds, bson.M{"project": p.Project, "status": bson.M{"$in": p.Statuses}})
+		}
+		if p.Reporter != "" {
+			conds = append(conds, bson.M{"project": p.Project, "reporter": p.Reporter})
+		}
+		if p.Assignee != "" {
+			conds = append(conds, bson.M{"project": p.Project, "assignee": p.Assignee})
+		}
+	}
+	if len(conds) == 0 {
+		return []IssueDoc{}, nil
+	}
+	cur, err := s.issueCache.Find(ctx, bson.M{"$or": conds})
+	if err != nil {
+		return nil, err
+	}
+	var docs []IssueDoc
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	return docs, nil
+}
+
 // GetIssuesByProjectAndStatus 返回快照中某项目某状态的全部任务。
 func (s *Store) GetIssuesByProjectAndStatus(ctx context.Context, project, status string) ([]IssueDoc, error) {
 	cur, err := s.issueCache.Find(ctx, bson.M{"project": project, "status": status})
@@ -234,6 +290,39 @@ func (s *Store) GetIssuesByProjectAndStatus(ctx context.Context, project, status
 		return nil, err
 	}
 	return docs, nil
+}
+
+// GetIssuesByUser 返回大表中经办人或报告人是给定用户的全部任务（跨项目，「我的任务」用）。
+func (s *Store) GetIssuesByUser(ctx context.Context, user string) ([]IssueDoc, error) {
+	cur, err := s.issueCache.Find(ctx, bson.M{"$or": []bson.M{
+		{"assignee": user}, {"reporter": user},
+	}})
+	if err != nil {
+		return nil, err
+	}
+	var docs []IssueDoc
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	return docs, nil
+}
+
+// GetMyselfName / SaveMyselfName：当前用户 displayName 缓存（_id=myself），JIRA 不可用时兜底。
+func (s *Store) GetMyselfName(ctx context.Context) (string, error) {
+	var doc struct {
+		Name string `bson:"name"`
+	}
+	err := s.jiraConfig.FindOne(ctx, bson.M{"_id": "myself"}).Decode(&doc)
+	if err == mongo.ErrNoDocuments {
+		return "", nil
+	}
+	return doc.Name, err
+}
+
+func (s *Store) SaveMyselfName(ctx context.Context, name string) error {
+	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "myself"},
+		bson.M{"$set": bson.M{"name": name}}, options.Update().SetUpsert(true))
+	return err
 }
 
 // GetIssuesByProject 返回快照中某项目的全部任务。

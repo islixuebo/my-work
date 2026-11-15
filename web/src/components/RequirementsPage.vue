@@ -11,6 +11,7 @@ const error = ref('')
 
 const filterType = ref<string[]>([])
 const filterStatus = ref<string[]>([])
+const filterSystem = ref<string[]>([])
 const onlyFocus = ref(false)
 const onlyUndone = ref(true)
 const searchText = ref('')
@@ -18,12 +19,14 @@ const focusSet = ref<Set<string>>(new Set())
 
 const typeOptions = computed(() => [...new Set(issues.value.map(i => i.type))].filter(Boolean).sort())
 const statusOptions = computed(() => [...new Set(issues.value.map(i => i.status))].filter(Boolean).sort())
+const systemOptions = computed(() => [...new Set(issues.value.map(i => i.system))].filter(Boolean).sort())
 const undoneCount = computed(() => issues.value.filter(i => i.statusCategory !== 'done').length)
 
 const filteredIssues = computed(() => issues.value.filter(i =>
   (!onlyUndone.value || i.statusCategory !== 'done') &&
   (!filterType.value.length || filterType.value.includes(i.type)) &&
   (!filterStatus.value.length || filterStatus.value.includes(i.status)) &&
+  (!filterSystem.value.length || filterSystem.value.includes(i.system)) &&
   (!onlyFocus.value || focusSet.value.has(i.key)) &&
   (!searchText.value || i.summary.toLowerCase().includes(searchText.value.toLowerCase()) || i.key.toLowerCase().includes(searchText.value.toLowerCase()))
 ))
@@ -45,11 +48,12 @@ const epicGroups = computed(() => {
     .sort((a, b) => b.items.length - a.items.length)
 })
 
-const hasFilter = computed(() => onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || searchText.value)
+const hasFilter = computed(() => onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || filterSystem.value.length > 0 || onlyFocus.value || searchText.value)
 function clearFilters() {
   onlyUndone.value = true
   filterType.value = []
   filterStatus.value = []
+  filterSystem.value = []
   onlyFocus.value = false
   searchText.value = ''
 }
@@ -103,6 +107,7 @@ onMounted(load)
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px 14px">
       <MultiSelect v-model="filterType" :options="typeOptions" placeholder="全部类型" />
       <MultiSelect v-model="filterStatus" :options="statusOptions" placeholder="全部状态" />
+      <MultiSelect v-model="filterSystem" :options="systemOptions" placeholder="全部系统" />
       <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
         <input type="checkbox" v-model="onlyUndone" />只看未完结
       </label>

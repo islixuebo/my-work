@@ -58,12 +58,12 @@
 **界面**：
 - 当前周信息：`WK26-47（2026-11-16（周一） ~ 2026-11-20（周五））`，ISO 时间戳统一格式化为「年-月-日（周几）」
 - 本周 KPI 卡片：计划总数 / 完成 / 未完成 / 逾期 / 完成率（无基线时提示去「周计划」生成）
-- 📋 需求未就绪表：SDCDIGI 中状态为「需求未就绪」的全部任务（Key/标题/经办人/截止日/所属 Epic），与用户需求分析工作直接相关，无论有无当前周都展示
+- 📋 与我相关表：按「配置管理 → 与我相关」的各项目配置（状态集合 / 报告人 / 经办人，任一命中）从大表聚合（Key/项目/标题/状态/经办人/截止日），无论有无当前周都展示
 - ★ 重点关注任务表：Key（跳 JIRA）/标题/状态/截止日（逾期标红）/所属 Sprint/取消关注
 
-**数据流**：`sync` → `GET /api/home/summary` → 后端从大表算当前周 KPI（复用核对算法）+ 按 focus key 批量读大表取关注任务详情（逾期判断：due < 今天且未完成）+ 按 `project=SDCDIGI AND status=需求未就绪` 查大表取需求未就绪清单。
+**数据流**：`sync` → `GET /api/home/summary` → 后端从大表算当前周 KPI（复用核对算法）+ 按 focus key 批量读大表取关注任务详情（逾期判断：due < 今天且未完成）+ 按相关配置（`$or` 聚合各项目条件）查大表取「与我相关」清单。
 
-**接口**：`GET /api/home/summary`（返回 `{currentSprint, kpi, focusTasks, focusCount, pendingRequirements}`）
+**接口**：`GET /api/home/summary`（返回 `{currentSprint, kpi, focusTasks, focusCount, relatedTasks}`）
 
 **数据**：读 `issue_cache`、`focus_tasks`、`baselines`、`app_config:issue_sync`；不写。
 
@@ -135,8 +135,8 @@
 **定位**：SDCDIGI 项目**全部任务**按数字化项目（Epic）聚合，支持多维过滤，快速定位某类任务。按周查看是模块三（周计划）的职责，本页不做周切片。
 
 **界面**：
-- 标题：`SDCDIGI 项目全部任务 · 共 N 条 · 需求未就绪 M` + 提示「按周查看请用周计划」+「刷新」按钮（先同步再拉数据）
-- 过滤栏：任务类型**多选**下拉 / 状态**多选**下拉（均自动从数据去重，可勾选多项） / 「只看需求未就绪」勾选（**默认开启**，聚焦待跟进需求）/「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」（恢复默认：只看需求未就绪）
+- 标题：`SDCDIGI 项目全部任务 · 共 N 条 · 与我相关 M` + 提示「按周查看请用周计划」+「刷新」按钮（先同步再拉数据）
+- 过滤栏：任务类型**多选**下拉 / 状态**多选**下拉（均自动从数据去重，可勾选多项） / 「只看与我相关」勾选（**默认开启**，按「配置管理 → 与我相关」的配置匹配：状态命中/报告人/经办人任一命中）/「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」（恢复默认：只看与我相关）
 - 分组列表：按 Epic 分组，每组标题+任务数；组内表格 Key（跳 JIRA）/标题/类型/状态（完成绿色）/截止日/★ 关注，所有表头可点击排序（升/降序切换）；无 Epic 归入「未关联数字化项目」
 
 **数据流**：`sync` → `GET /api/digital-projects`（后端按 `project=SDCDIGI` 读大表）→ 前端过滤 + 排序 + 按 epicKey 分组。
@@ -194,7 +194,17 @@
 
 **安全**：PAT / API Key 明文仅存本地 MongoDB，所有 API 返回脱敏值（前3后3），留空保留原值，不入 git。
 
-**依赖**：无（为模块二/三/四/五提供凭证）。
+### 5.3 与我相关配置
+
+**界面**：每个项目一行卡片：项目 Key / 状态（逗号分隔多值）/ 报告人 / 经办人 +「添加项目」「删除」「保存」。语义：**任一条件命中即算与我相关**（状态用 `$in`、报告人/经办人精确匹配，`$or` 聚合），留空不启用该条件。未配置时的默认值为 SDCDIGI + 状态「需求未就绪」。
+
+**数据流**：`PUT /api/related/config` 写 `app_config:_id=related`；首页（relatedTasks）与数字化项目页（只看与我相关）按此过滤，保存即时生效。
+
+**接口**：`GET/PUT /api/related/config`
+
+**数据**：`app_config:_id=related`（`projects[]: {project, statuses[], reporter, assignee}`）。
+
+**依赖**：无（为模块二/三/四/五提供凭证）。模块内 5.1 为各模块提供 JIRA 凭证、5.2 为 AI 周报提供凭证、5.3 为首页与数字化项目页提供相关过滤配置。
 
 ---
 
@@ -202,19 +212,20 @@
 
 | 集合/记录 | 内容 | 使用模块 |
 |---|---|---|
-| `issue_cache` | 任务大表，每 key 一文档，含 `project` 字段区分 SDCDIGI/SDCDN | 一/二/三/四/五 |
+| `issue_cache` | 任务大表，每 key 一文档，含 `project`（区分 SDCDIGI/SDCDN）与 `reporter`（报告人） | 一/二/三/四/五 |
 | `baselines` | 基线快照 `{sprintId, sprintName, capturedAt, issueCount, issues[]}` | 二/三 |
 | `focus_tasks` | 重点关注 `{key, note, createdAt}`，key 唯一 | 二/三/四/五 |
 | `app_config:_id=jira` | JIRA 地址/PAT/浏览前缀 | 六 |
 | `app_config:_id=deepseek` | DeepSeek 地址/Key/模型 | 六 |
+| `app_config:_id=related` | 与我相关配置 `projects[]: {project, statuses[], reporter, assignee}` | 二/四/六 |
 | `app_config:_id=issue_sync` | 增量同步水位 `lastSyncedAt` | 一 |
 
-## 附录 B：REST API 全表（20 个）
+## 附录 B：REST API 全表（22 个）
 
 | 方法 | 路径 | 模块 | 说明 |
 |---|---|---|---|
 | POST | `/api/sync` | 一 | 增量同步任务大表（首次全量） |
-| GET | `/api/home/summary` | 二 | 首页总览（KPI + 关注任务详情） |
+| GET | `/api/home/summary` | 二 | 首页总览（KPI + 与我相关 + 关注任务详情） |
 | GET | `/api/sprints` | 三 | Sprint 列表（当前周判定） |
 | GET | `/api/sprints/:id/issues` | 三 | Sprint 周任务（读大表） |
 | GET | `/api/digital-projects` | 四 | SDCDIGI 全部任务（读大表） |
@@ -229,6 +240,7 @@
 | GET/PUT | `/api/ai/config` | 六 | DeepSeek 配置（Key 脱敏） |
 | POST | `/api/ai/config/test` | 六 | 测试 DeepSeek 连接 |
 | POST | `/api/ai/models` | 六 | 官方模型列表 |
+| GET/PUT | `/api/related/config` | 六 | 「与我相关」配置（状态/报告人/经办人） |
 | POST | `/api/sprints/:id/report` | 三 | 生成 AI 周报 |
 
 ## 附录 C：错误处理与边界

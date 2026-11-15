@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, inject, onMounted } from 'vue'
 import { apiClient } from '../api/client'
-import type { JiraConfig } from '../types'
+import type { JiraConfig, RelatedProject } from '../types'
 
 const props = defineProps<{ config: JiraConfig | null }>()
 const emit = defineEmits(['saved'])
@@ -52,7 +52,51 @@ onMounted(async () => {
     aiConfigured.value = cfg.configured
     if (cfg.configured) loadModels(true) // 已配置时自动拉取官方模型列表
   } catch { /* ignore */ }
+  try {
+    related.value = (await apiClient.getRelatedConfig()).projects
+  } catch { /* ignore */ }
 })
+
+// —— 与我相关配置 ——
+const related = ref<RelatedProject[]>([])
+const relatedMsg = ref('')
+const relatedMsgType = ref<'ok' | 'err'>('ok')
+const relatedBusy = ref(false)
+
+function addRelatedRow() {
+  related.value.push({ project: '', statuses: [], reporter: '', assignee: '' })
+}
+function removeRelatedRow(idx: number) {
+  related.value.splice(idx, 1)
+}
+// statuses 以逗号分隔文本编辑
+function statusesText(v: RelatedProject): string {
+  return (v.statuses || []).join('，')
+}
+function setStatusesText(v: RelatedProject, text: string) {
+  v.statuses = text.split(/[，,]/).map(s => s.trim()).filter(Boolean)
+}
+
+async function saveRelated() {
+  relatedBusy.value = true
+  relatedMsg.value = ''
+  try {
+    const valid = related.value.filter(p => p.project.trim())
+    for (const p of valid) p.project = p.project.trim().toUpperCase()
+    await apiClient.updateRelatedConfig(valid)
+    related.value = valid
+    setRelatedMsg('保存成功，首页与数字化项目页的「与我相关」已按新配置生效', 'ok')
+  } catch (e: any) {
+    setRelatedMsg('保存失败：' + e.message, 'err')
+  } finally {
+    relatedBusy.value = false
+  }
+}
+
+function setRelatedMsg(text: string, type: 'ok' | 'err') {
+  relatedMsg.value = text
+  relatedMsgType.value = type
+}
 
 watch(
   () => props.config,
@@ -208,5 +252,43 @@ async function saveAI() {
     </div>
 
     <p v-if="aiMsg" :style="{marginTop:'16px',fontSize:14,color:aiMsgType==='ok'?'#15803d':'#b91c1c'}">{{ aiMsg }}</p>
+
+    <hr style="border:none;border-top:1px solid #e5e6eb;margin:28px 0" />
+
+    <h2>与我相关</h2>
+    <p style="color:#6b7280;font-size:13px">
+      定义各项目哪些任务算「与我相关」（首页清单与数字化项目页的默认过滤）。
+      每个项目可配置：状态（多个用中文/英文逗号分隔）、报告人、经办人——<b>任一条件命中即算相关</b>，留空表示不启用该条件。
+    </p>
+
+    <div v-for="(p, idx) in related" :key="idx" style="border:1px solid #e5e6eb;border-radius:8px;padding:14px;margin-top:14px">
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
+        <input v-model="p.project" placeholder="项目 Key，如 SDCDIGI" style="width:180px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px" />
+        <span style="flex:1"></span>
+        <button @click="removeRelatedRow(idx)" style="padding:4px 10px;border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:6px;cursor:pointer;font-size:12px">删除</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <label style="font-size:13px;color:#374151">
+          状态（逗号分隔）
+          <input :value="statusesText(p)" @input="setStatusesText(p, ($event.target as HTMLInputElement).value)" placeholder="如：需求未就绪，待启动" style="display:block;width:100%;margin-top:4px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px" />
+        </label>
+        <div style="display:flex;gap:10px">
+          <label style="font-size:13px;color:#374151;flex:1">
+            报告人（显示名）
+            <input v-model="p.reporter" placeholder="如：李雪波；留空不限" style="display:block;width:100%;margin-top:4px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px" />
+          </label>
+          <label style="font-size:13px;color:#374151;flex:1">
+            经办人（显示名）
+            <input v-model="p.assignee" placeholder="如：李雪波；留空不限" style="display:block;width:100%;margin-top:4px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:14px;display:flex;gap:10px">
+      <button :disabled="relatedBusy" @click="addRelatedRow" style="padding:6px 14px;border:1px dashed #d1d5db;background:#fff;color:#6b7280;border-radius:6px;cursor:pointer;font-size:13px">+ 添加项目</button>
+      <button :disabled="relatedBusy" @click="saveRelated" style="padding:6px 20px;border:none;background:#1a73e8;color:#fff;border-radius:6px;cursor:pointer;font-size:13px">保存</button>
+    </div>
+    <p v-if="relatedMsg" :style="{marginTop:'12px',fontSize:14,color:relatedMsgType==='ok'?'#15803d':'#b91c1c'}">{{ relatedMsg }}</p>
   </div>
 </template>

@@ -82,3 +82,17 @@ func Myself(base, token string) (string, error) {
 	name, _ := m["displayName"].(string)
 	return name, nil
 }
+
+// CurrentUser 用当前客户端凭据查当前用户 displayName（与 issue_cache 的 assignee/reporter 存储格式一致）。
+func (c *Client) CurrentUser() (string, error) {
+	b, err := c.do("/rest/api/2/myself", nil)
+	if err != nil {
+		return "", err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return "", err
+	}
+	name, _ := m["displayName"].(string)
+	return name, nil
+}

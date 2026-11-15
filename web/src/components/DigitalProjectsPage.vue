@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { apiClient } from '../api/client'
-import type { Issue } from '../types'
+import type { Issue, RelatedProject } from '../types'
 import MultiSelect from './MultiSelect.vue'
 import { useTableSort } from '../composables/useTableSort'
 
@@ -11,7 +11,8 @@ const error = ref('')
 
 const filterType = ref<string[]>([])
 const filterStatus = ref<string[]>([])
-const onlyNotReady = ref(true)
+const onlyRelated = ref(true)
+const relatedConfig = ref<RelatedProject[]>([])
 const onlyFocus = ref(false)
 const searchText = ref('')
 const focusSet = ref<Set<string>>(new Set())
@@ -19,15 +20,26 @@ const focusSet = ref<Set<string>>(new Set())
 const typeOptions = computed(() => [...new Set(issues.value.map(i => i.type))].filter(Boolean).sort())
 const statusOptions = computed(() => [...new Set(issues.value.map(i => i.status))].filter(Boolean).sort())
 
+// 与我相关匹配：同项目下 状态命中 / 报告人命中 / 经办人命中，任一命中即相关
+function matchesRelated(i: Issue): boolean {
+  for (const p of relatedConfig.value) {
+    if (p.project !== i.project) continue
+    if (p.statuses?.length && p.statuses.includes(i.status)) return true
+    if (p.reporter && i.reporter === p.reporter) return true
+    if (p.assignee && i.assignee === p.assignee) return true
+  }
+  return false
+}
+
 const filteredIssues = computed(() => issues.value.filter(i =>
-  (!onlyNotReady.value || i.status === '需求未就绪') &&
+  (!onlyRelated.value || matchesRelated(i)) &&
   (!filterType.value.length || filterType.value.includes(i.type)) &&
   (!filterStatus.value.length || filterStatus.value.includes(i.status)) &&
   (!onlyFocus.value || focusSet.value.has(i.key)) &&
   (!searchText.value || i.summary.toLowerCase().includes(searchText.value.toLowerCase()) || i.key.toLowerCase().includes(searchText.value.toLowerCase()))
 ))
 
-const notReadyCount = computed(() => issues.value.filter(i => i.status === '需求未就绪').length)
+const relatedCount = computed(() => issues.value.filter(matchesRelated).length)
 
 const { sortBy, icon, sorted: sortedIssues } = useTableSort<Issue>(
   filteredIssues,
@@ -46,9 +58,9 @@ const epicGroups = computed(() => {
     .sort((a, b) => b.items.length - a.items.length)
 })
 
-const hasFilter = computed(() => !onlyNotReady.value || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!searchText.value)
+const hasFilter = computed(() => !onlyRelated.value || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!searchText.value)
 function clearFilters() {
-  onlyNotReady.value = true
+  onlyRelated.value = true
   filterType.value = []
   filterStatus.value = []
   onlyFocus.value = false
@@ -78,6 +90,7 @@ async function load() {
   try {
     try { await apiClient.syncIssues() } catch { /* 同步失败降级用快照 */ }
     try { focusSet.value = new Set(await apiClient.listFocus()) } catch { /* ignore */ }
+    try { relatedConfig.value = (await apiClient.getRelatedConfig()).projects } catch { /* ignore */ }
     issues.value = await apiClient.getDigitalProjects()
   } catch (e: any) {
     error.value = e.message
@@ -96,7 +109,7 @@ onMounted(load)
     <h2 style="margin-top:0;font-size:20px">数字化项目</h2>
     <div style="color:#6b7280;font-size:14px;margin-bottom:16px">
       SDCDIGI 项目全部任务 · 共 <b style="color:#1f2329">{{ issues.length }}</b> 条
-      <span style="margin-left:6px">· 需求未就绪 <b style="color:#b45309">{{ notReadyCount }}</b></span>
+      <span style="margin-left:6px">· 与我相关 <b style="color:#b45309">{{ relatedCount }}</b></span>
       <span style="margin-left:6px;color:#9ca3af">（按周查看请用「周计划」）</span>
       <button :disabled="loading" @click="load" style="margin-left:10px;padding:4px 12px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer;font-size:12px">
         {{ loading ? '同步中…' : '刷新' }}
@@ -106,8 +119,8 @@ onMounted(load)
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px 14px">
       <MultiSelect v-model="filterType" :options="typeOptions" placeholder="全部类型" />
       <MultiSelect v-model="filterStatus" :options="statusOptions" placeholder="全部状态" />
-      <label style="font-size:13px;color:#b45309;display:flex;align-items:center;gap:4px;cursor:pointer">
-        <input type="checkbox" v-model="onlyNotReady" />只看需求未就绪
+      <label style="font-size:13px;color:#b45309;display:flex;align-items:center;gap:4px;cursor:pointer" title="按「配置管理 → 与我相关」的条件匹配">
+        <input type="checkbox" v-model="onlyRelated" />只看与我相关
       </label>
       <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
         <input type="checkbox" v-model="onlyFocus" />只看关注

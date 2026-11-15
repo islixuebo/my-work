@@ -28,9 +28,11 @@ type Issue struct {
 	StatusCategory string `json:"statusCategory"`
 	Priority       string `json:"priority"`
 	Assignee       string `json:"assignee"`
+	Reporter       string `json:"reporter"`
 	Duedate        string `json:"duedate"`
 	EpicKey        string `json:"epicKey"`
 	SprintID       int    `json:"sprintId"`
+	System         string `json:"system"`
 }
 
 type searchResult struct {
@@ -53,10 +55,14 @@ type searchResult struct {
 			Assignee struct {
 				DisplayName string `json:"displayName"`
 			} `json:"assignee"`
+			Reporter struct {
+				DisplayName string `json:"displayName"`
+			} `json:"reporter"`
 			Duedate string          `json:"duedate"`
 			Epic    json.RawMessage `json:"customfield_10107"`
 			Sprint  json.RawMessage `json:"customfield_10108"`
-		} `json:"fields"`
+			System  json.RawMessage `json:"customfield_10348"`
+			} `json:"fields"`
 	} `json:"issues"`
 }
 
@@ -68,6 +74,22 @@ func epicKeyOf(raw json.RawMessage) string {
 	var obj struct{ Key string `json:"key"` }
 	if err := json.Unmarshal(raw, &obj); err == nil && obj.Key != "" {
 		return obj.Key
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	return ""
+}
+
+// systemOf 提取「系统」字段值，兼容 option 对象 {"value":"SINE"} 或字符串。
+func systemOf(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var obj struct{ Value string `json:"value"` }
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		return obj.Value
 	}
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
@@ -135,7 +157,7 @@ func (c *Client) searchJQL(jql string) ([]Issue, error) {
 		q.Set("jql", jql)
 		q.Set("startAt", fmt.Sprint(start))
 		q.Set("maxResults", "100")
-		q.Set("fields", "summary,issuetype,status,priority,assignee,duedate,customfield_10107,customfield_10108")
+		q.Set("fields", "summary,issuetype,status,priority,assignee,reporter,duedate,customfield_10107,customfield_10108,customfield_10348")
 		b, err := c.do("/rest/api/2/search", q)
 		if err != nil {
 			return nil, err
@@ -154,9 +176,11 @@ func (c *Client) searchJQL(jql string) ([]Issue, error) {
 				StatusCategory: it.Fields.Status.StatusCategory.Key,
 				Priority:       it.Fields.Priority.Name,
 				Assignee:       it.Fields.Assignee.DisplayName,
+				Reporter:       it.Fields.Reporter.DisplayName,
 				Duedate:        it.Fields.Duedate,
 				EpicKey:        epicKeyOf(it.Fields.Epic),
 				SprintID:       sprintIDOf(it.Fields.Sprint),
+				System:         systemOf(it.Fields.System),
 			})
 		}
 		if len(sr.Issues) < 100 {

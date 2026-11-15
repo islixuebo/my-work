@@ -14,9 +14,9 @@
 
 ## 功能
 
-- **首页**：当前周 KPI + 需求未就绪清单（SDCDIGI 待跟进需求）+ 重点关注任务聚合（状态/截止日/逾期标红）
+- **首页**：当前周 KPI + 「与我相关」清单（按配置聚合）+ 重点关注任务聚合（状态/截止日/逾期标红）
 - **项目管理 → 周计划**：Sprint 选择（默认当前周，日期显示为 年-月-日（周几））、基线生成、核对分组、KPI、★ 重点关注、AI 周报生成与复制
-- **项目管理 → 数字化项目**：SDCDIGI 全部任务按 Epic 分组，默认只看「需求未就绪」，类型/状态**多选**过滤 + 全表头排序（按周查看用周计划）
+- **项目管理 → 数字化项目**：SDCDIGI 全部任务按 Epic 分组，默认只看「与我相关」（配置驱动），类型/状态**多选**过滤 + 全表头排序（按周查看用周计划）
 - **项目管理 → 数字化需求**：SDCDN 全部需求（看板项目，无 Sprint）按 Epic 分组，同样的多选过滤与排序，默认只看未完结
 - **配置管理**：JIRA 地址/PAT 与 DeepSeek 地址/Key/模型（模型从官方 `/v1/models` 拉取下拉），测试连接、脱敏展示、保存即时生效
 - **任务大表**：`issue_cache` 存全量任务，首次全量、之后按 `updated >= 上次同步-60s` 增量同步，所有功能引用同一张表
@@ -65,14 +65,15 @@ npm run dev                  # 默认 http://localhost:5173，/api 代理到 :80
 | GET/PUT | `/api/ai/config` | DeepSeek 配置（Key 脱敏） |
 | POST | `/api/ai/config/test` | 测试 DeepSeek 连接 |
 | POST | `/api/ai/models` | 从官方拉取模型列表 |
+| GET/PUT | `/api/related/config` | 「与我相关」配置（各项目状态/报告人/经办人） |
 | POST | `/api/sprints/:id/report` | 生成 AI 周报 |
 
 ## 数据模型（MongoDB `personal_workbench`）
 
-- `issue_cache`：任务大表，每 key 一文档（project/summary/type/status/statusCategory/priority/assignee/duedate/epicKey/sprintId），`project` 区分 SDCDIGI/SDCDN
+- `issue_cache`：任务大表，每 key 一文档（project/summary/type/status/statusCategory/priority/assignee/reporter/duedate/epicKey/sprintId），`project` 区分 SDCDIGI/SDCDN
 - `baselines`：基线快照（含每 issue 的 `statusCategory`）
 - `focus_tasks`：重点关注标记（`{key, note, createdAt}`）
-- `app_config`：`_id=jira`（JIRA 配置）、`_id=deepseek`（DeepSeek 配置）、`_id=issue_sync`（同步水位）
+- `app_config`：`_id=jira`（JIRA 配置）、`_id=deepseek`（DeepSeek 配置）、`_id=related`（与我相关配置）、`_id=issue_sync`（同步水位）、`_id=sprints_cache`（Sprint 兜底缓存）
 - PAT / API Key 明文仅存本地 MongoDB，API 返回脱敏值，不入 git
 
 ## 验证状态
