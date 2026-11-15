@@ -3,6 +3,7 @@ package jira
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -30,6 +31,7 @@ type Issue struct {
 	Assignee       string          `json:"assignee"`
 	Reporter       string          `json:"reporter"`
 	Duedate        string          `json:"duedate"`
+	DeliveryDate   string          `json:"deliveryDate,omitempty"`
 	EpicKey        string          `json:"epicKey"`
 	SprintID       int             `json:"sprintId"`
 	System         string          `json:"system"`
@@ -76,6 +78,7 @@ type issueFields struct {
 		DisplayName string `json:"displayName"`
 	} `json:"reporter"`
 	Duedate string          `json:"duedate"`
+	DeliveryDate string     `json:"customfield_10300"` // 交付日（SDCDN 数字化需求）
 	Epic    json.RawMessage `json:"customfield_10107"`
 	Sprint  json.RawMessage `json:"customfield_10108"`
 	System  json.RawMessage `json:"customfield_10348"`
@@ -163,6 +166,62 @@ func (c *Client) IssuesByKeys(keys []string) ([]Issue, error) {
 	return c.searchJQL("key in (" + strings.Join(quoted, ",") + ") ORDER BY key ASC")
 }
 
+// Transition 是任务的可用状态流转。
+type Transition struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	To   struct {
+		Name string `json:"name"`
+	} `json:"to"`
+}
+
+// GetTransitions 获取任务可用的状态流转（改状态用）。
+func (c *Client) GetTransitions(key string) ([]Transition, error) {
+	b, err := c.do("/rest/api/2/issue/"+url.PathEscape(key)+"/transitions", url.Values{})
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		Transitions []Transition `json:"transitions"`
+	}
+	if json.Unmarshal(b, &r) != nil {
+		return nil, err
+	}
+	return r.Transitions, nil
+}
+
+// ApplyTransition 执行状态流转。
+func (c *Client) ApplyTransition(key, transitionID string) error {
+	_, err := c.doJSON(http.MethodPost, "/rest/api/2/issue/"+url.PathEscape(key)+"/transitions",
+		map[string]any{"transition": map[string]string{"id": transitionID}})
+	return err
+}
+
+// UpdateFields 更新任务字段（summary/priority/duedate/description；assignee 需传账号 name）。
+func (c *Client) UpdateFields(key string, fields map[string]any) error {
+	_, err := c.doJSON(http.MethodPut, "/rest/api/2/issue/"+url.PathEscape(key),
+		map[string]any{"fields": fields})
+	return err
+}
+
+// FindUserName 按显示名搜用户，返回账号 name（assignee 更新需要账号而非显示名）。
+func (c *Client) FindUserName(displayName string) (string, error) {
+	q := url.Values{}
+	q.Set("username", displayName)
+	b, err := c.do("/rest/api/2/user/search", q)
+	if err != nil {
+		return "", err
+	}
+	var users []struct {
+		Name        string `json:"name"`
+		DisplayName string `json:"displayName"`
+	}
+	if json.Unmarshal(b, &users) != nil || len(users) == 0 {
+		return "", fmt.Errorf("未找到用户：%s", displayName)
+	}
+	return users[0].Name, nil
+}
+
 // searchJQL 带分页的 JQL 查询（SprintIssues/IssuesByKeys 共用）。
 func (c *Client) searchJQL(jql string) ([]Issue, error) {
 	var out []Issue
@@ -197,6 +256,7 @@ func (c *Client) searchJQL(jql string) ([]Issue, error) {
 				Assignee:       f.Assignee.DisplayName,
 				Reporter:       f.Reporter.DisplayName,
 				Duedate:        f.Duedate,
+				DeliveryDate:   f.DeliveryDate,
 				EpicKey:        epicKeyOf(f.Epic),
 				SprintID:       sprintIDOf(f.Sprint),
 				System:         systemOf(f.System),

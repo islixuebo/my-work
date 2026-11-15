@@ -161,10 +161,24 @@ function movedOf(it: Issue | MovedIssue): string {
   const m = it as MovedIssue
   return m.fromSprint !== undefined ? `${m.fromSprint} → ${m.toSprint}` : ''
 }
+
+const focusColumns = [
+  { k: 'key', t: 'Key', w: 110 },
+  { k: 'summary', t: '标题', w: 0 },
+  { k: 'duedate', t: '截止日', w: 110 },
+  { k: 'focus', t: '关注', w: 56 },
+]
+const groupColumns = [
+  { k: 'key', t: 'Key', w: 110 },
+  { k: 'summary', t: '标题', w: 0 },
+  { k: 'duedate', t: '截止日', w: 110 },
+  { k: 'moved', t: '移动', w: 120 },
+  { k: 'focus', t: '关注', w: 56 },
+]
 </script>
 
 <template>
-  <div style="max-width:1180px;margin:0 auto;padding:24px">
+  <div style="padding:20px 24px">
     <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
 
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
@@ -225,13 +239,16 @@ function movedOf(it: Issue | MovedIssue): string {
 
     <section v-if="focusKeys.length" style="margin-bottom:22px">
       <h3 style="font-size:16px">★ 重点关注（{{ focusKeys.length }}）</h3>
-      <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #fcd34d;border-radius:8px;overflow:hidden">
+      <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #fcd34d;border-radius:8px;overflow:hidden;table-layout:fixed">
+        <colgroup>
+          <col v-for="col in focusColumns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
+        </colgroup>
         <tbody>
           <tr v-for="it in focusKeys" :key="it.key" style="border-top:1px solid #f0f1f2;font-size:13px;background:#fffbeb">
-            <td :title="it.key" style="padding:8px 10px"><a :href="apiClient.browseUrl(it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
+            <td :title="it.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
             <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
-            <td :title="it.duedate || '-'" style="padding:8px 10px">{{ it.duedate || '-' }}</td>
-            <td style="padding:8px 10px"><button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button></td>
+            <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
+            <td style="padding:8px 10px;text-align:center"><button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button></td>
           </tr>
         </tbody>
       </table>
@@ -240,23 +257,22 @@ function movedOf(it: Issue | MovedIssue): string {
     <section v-for="grp in groups" :key="grp.label" style="margin-bottom:22px">
       <h3 style="font-size:16px">{{ grp.label }}（{{ grp.items.length }}）</h3>
       <div v-if="grp.items.length===0" style="color:#9ca3af;font-size:13px">无</div>
-      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden">
+      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;table-layout:fixed">
+        <colgroup>
+          <col v-for="col in groupColumns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
+        </colgroup>
         <thead style="background:#fafafa;color:#6b7280;font-size:12px">
           <tr>
-            <th style="text-align:left;padding:8px 10px">Key</th>
-            <th style="text-align:left;padding:8px 10px">标题</th>
-            <th style="text-align:left;padding:8px 10px">截止日</th>
-            <th style="text-align:left;padding:8px 10px">移动</th>
-            <th style="text-align:left;padding:8px 10px">关注</th>
+            <th v-for="col in groupColumns" :key="col.k" style="text-align:left;padding:8px 10px;white-space:nowrap">{{ col.t }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="it in grp.items" :key="keyOf(it)" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td :title="keyOf(it)" style="padding:8px 10px"><a :href="apiClient.browseUrl(keyOf(it), browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ keyOf(it) }}</a></td>
+            <td :title="keyOf(it)" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(keyOf(it), browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ keyOf(it) }}</a></td>
             <td :title="summaryOf(it)" style="padding:8px 10px">{{ summaryOf(it) }}</td>
-            <td :title="dueOf(it)" style="padding:8px 10px">{{ dueOf(it) }}</td>
-            <td :title="movedOf(it) || ''" style="padding:8px 10px"><span v-if="movedOf(it)" style="color:#b45309">{{ movedOf(it) }}</span></td>
-            <td style="padding:8px 10px">
+            <td :title="dueOf(it)" style="padding:8px 10px;white-space:nowrap">{{ dueOf(it) }}</td>
+            <td :title="movedOf(it) || ''" style="padding:8px 10px;white-space:nowrap"><span v-if="movedOf(it)" style="color:#b45309">{{ movedOf(it) }}</span></td>
+            <td style="padding:8px 10px;text-align:center">
               <button @click="toggleFocus(keyOf(it))" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
                 {{ focusSet.has(keyOf(it)) ? '★' : '☆' }}
               </button>

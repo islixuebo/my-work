@@ -191,6 +191,27 @@ const field = 'display:block;font-size:13px;color:#6b7280'
 const input = 'display:block;width:100%;margin-top:6px;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;box-sizing:border-box'
 const btnTest = 'padding:8px 18px;border:1px solid #1a73e8;background:#fff;color:#1a73e8;border-radius:6px;cursor:pointer;font-size:13px'
 const btnSave = 'padding:8px 22px;border:none;background:#1a73e8;color:#fff;border-radius:6px;cursor:pointer;font-size:13px'
+
+// —— Tab 页签 ——
+type TabKey = 'jira' | 'ai' | 'related'
+const activeTab = ref<TabKey>('jira')
+const tabs: { key: TabKey; label: string; ok: () => boolean }[] = [
+  { key: 'jira', label: 'JIRA 数据源', ok: () => !!props.config?.configured },
+  { key: 'ai', label: 'DeepSeek AI', ok: () => aiConfigured.value },
+  { key: 'related', label: '与我相关', ok: () => related.value.length > 0 },
+]
+function tabBtn(t: (typeof tabs)[number]) {
+  const active = activeTab.value === t.key
+  return {
+    padding: '10px 18px', border: 'none', background: 'transparent', cursor: 'pointer',
+    fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6,
+    color: active ? '#1a73e8' : '#6b7280',
+    fontWeight: active ? 600 : 400,
+    borderBottom: '2px solid ' + (active ? '#1a73e8' : 'transparent'),
+    marginBottom: '-1px'
+  }
+}
+const dot = (ok: boolean) => ({ width: 7, height: 7, borderRadius: 999, background: ok ? '#22c55e' : '#f59e0b', flexShrink: 0 })
 function badge(ok: boolean) {
   return {
     display: 'inline-flex', alignItems: 'center', gap: 4,
@@ -211,9 +232,17 @@ function msgStyle(type: 'ok' | 'err') {
       <p style="margin:6px 0 0;font-size:13px;color:#6b7280">JIRA 数据源、AI 周报与「与我相关」匹配规则的集中配置，保存后即时生效（无需重启）。</p>
     </div>
 
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:20px;align-items:start">
+    <!-- Tab 页签 -->
+    <div style="background:#fff;border:1px solid #e5e6eb;border-bottom:none;border-radius:10px 10px 0 0;padding:0 12px;display:flex;gap:2px">
+      <button v-for="t in tabs" :key="t.key" @click="activeTab = t.key" :style="tabBtn(t)">
+        {{ t.label }}
+        <span :style="dot(t.ok())" :title="t.ok() ? '已配置' : '未配置'" />
+      </button>
+    </div>
+
+    <div style="border:1px solid #e5e6eb;border-radius:0 10px 10px 10px;padding:22px 24px;background:#fff;min-height:420px">
       <!-- JIRA 配置 -->
-      <section :style="card">
+      <section v-if="activeTab==='jira'">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
           <h3 :style="cardTitle">JIRA 数据源</h3>
           <span :style="badge(!!config?.configured)">{{ config?.configured ? '已配置' : '未配置' }}</span>
@@ -246,7 +275,7 @@ function msgStyle(type: 'ok' | 'err') {
       </section>
 
       <!-- DeepSeek AI 配置 -->
-      <section :style="card">
+      <section v-else-if="activeTab==='ai'">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
           <h3 :style="cardTitle">DeepSeek AI</h3>
           <span :style="badge(aiConfigured)">{{ aiConfigured ? '已配置' : '未配置' }}</span>
@@ -286,51 +315,51 @@ function msgStyle(type: 'ok' | 'err') {
         </div>
         <p v-if="aiMsg" :style="msgStyle(aiMsgType)">{{ aiMsg }}</p>
       </section>
+
+      <!-- 与我相关 -->
+      <section v-else>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+          <h3 :style="cardTitle">与我相关</h3>
+          <span :style="badge(related.length > 0)">{{ related.length ? `${related.length} 个项目` : '未配置' }}</span>
+        </div>
+        <p :style="cardDesc">
+          定义各项目哪些任务算「与我相关」（首页清单与数字化项目页的默认过滤）。状态 / 报告人 / 经办人任一条件命中即算相关，留空表示不启用该条件。
+        </p>
+
+        <div v-if="related.length" style="margin-top:16px;overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;min-width:760px">
+            <thead style="background:#fafafa;color:#6b7280;font-size:12px">
+              <tr>
+                <th style="text-align:left;padding:8px 10px;width:160px">项目 Key</th>
+                <th style="text-align:left;padding:8px 10px">状态（多个用逗号分隔）</th>
+                <th style="text-align:left;padding:8px 10px;width:200px">报告人（显示名）</th>
+                <th style="text-align:left;padding:8px 10px;width:200px">经办人（显示名）</th>
+                <th style="text-align:left;padding:8px 10px;width:70px">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(p, idx) in related" :key="idx" style="border-top:1px solid #f0f1f2">
+                <td style="padding:8px 10px"><input v-model="p.project" placeholder="如 SDCDIGI" :style="input + ';margin-top:0'" /></td>
+                <td style="padding:8px 10px"><input :value="statusesText(p)" @input="setStatusesText(p, ($event.target as HTMLInputElement).value)" placeholder="如：需求未就绪，待启动" :style="input + ';margin-top:0'" /></td>
+                <td style="padding:8px 10px"><input v-model="p.reporter" placeholder="如：李雪波；留空不限" :style="input + ';margin-top:0'" /></td>
+                <td style="padding:8px 10px"><input v-model="p.assignee" placeholder="如：李雪波；留空不限" :style="input + ';margin-top:0'" /></td>
+                <td style="padding:8px 10px">
+                  <button @click="removeRelatedRow(idx)" style="padding:5px 12px;border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:6px;cursor:pointer;font-size:12px">删除</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-else style="margin-top:16px;color:#9ca3af;font-size:13px;background:#fafafa;border:1px dashed #e5e6eb;border-radius:8px;padding:16px;text-align:center">
+          暂无项目，点击下方「添加项目」开始配置。
+        </div>
+
+        <div style="margin-top:14px;display:flex;gap:10px">
+          <button :disabled="relatedBusy" @click="addRelatedRow" style="padding:6px 14px;border:1px dashed #d1d5db;background:#fff;color:#6b7280;border-radius:6px;cursor:pointer;font-size:13px">+ 添加项目</button>
+          <button :disabled="relatedBusy" @click="saveRelated" :style="btnSave">保存</button>
+        </div>
+        <p v-if="relatedMsg" :style="msgStyle(relatedMsgType)">{{ relatedMsg }}</p>
+      </section>
     </div>
-
-    <!-- 与我相关 -->
-    <section :style="card + ';margin-top:20px'">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-        <h3 :style="cardTitle">与我相关</h3>
-        <span :style="badge(related.length > 0)">{{ related.length ? `${related.length} 个项目` : '未配置' }}</span>
-      </div>
-      <p :style="cardDesc">
-        定义各项目哪些任务算「与我相关」（首页清单与数字化项目页的默认过滤）。状态 / 报告人 / 经办人任一条件命中即算相关，留空表示不启用该条件。
-      </p>
-
-      <div v-if="related.length" style="margin-top:16px;overflow-x:auto">
-        <table style="width:100%;border-collapse:collapse;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;min-width:760px">
-          <thead style="background:#fafafa;color:#6b7280;font-size:12px">
-            <tr>
-              <th style="text-align:left;padding:8px 10px;width:160px">项目 Key</th>
-              <th style="text-align:left;padding:8px 10px">状态（多个用逗号分隔）</th>
-              <th style="text-align:left;padding:8px 10px;width:200px">报告人（显示名）</th>
-              <th style="text-align:left;padding:8px 10px;width:200px">经办人（显示名）</th>
-              <th style="text-align:left;padding:8px 10px;width:70px">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(p, idx) in related" :key="idx" style="border-top:1px solid #f0f1f2">
-              <td style="padding:8px 10px"><input v-model="p.project" placeholder="如 SDCDIGI" :style="input + ';margin-top:0'" /></td>
-              <td style="padding:8px 10px"><input :value="statusesText(p)" @input="setStatusesText(p, ($event.target as HTMLInputElement).value)" placeholder="如：需求未就绪，待启动" :style="input + ';margin-top:0'" /></td>
-              <td style="padding:8px 10px"><input v-model="p.reporter" placeholder="如：李雪波；留空不限" :style="input + ';margin-top:0'" /></td>
-              <td style="padding:8px 10px"><input v-model="p.assignee" placeholder="如：李雪波；留空不限" :style="input + ';margin-top:0'" /></td>
-              <td style="padding:8px 10px">
-                <button @click="removeRelatedRow(idx)" style="padding:5px 12px;border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:6px;cursor:pointer;font-size:12px">删除</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div v-else style="margin-top:16px;color:#9ca3af;font-size:13px;background:#fafafa;border:1px dashed #e5e6eb;border-radius:8px;padding:16px;text-align:center">
-        暂无项目，点击下方「添加项目」开始配置。
-      </div>
-
-      <div style="margin-top:14px;display:flex;gap:10px">
-        <button :disabled="relatedBusy" @click="addRelatedRow" style="padding:6px 14px;border:1px dashed #d1d5db;background:#fff;color:#6b7280;border-radius:6px;cursor:pointer;font-size:13px">+ 添加项目</button>
-        <button :disabled="relatedBusy" @click="saveRelated" :style="btnSave">保存</button>
-      </div>
-      <p v-if="relatedMsg" :style="msgStyle(relatedMsgType)">{{ relatedMsg }}</p>
-    </section>
   </div>
 </template>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { apiClient } from '../api/client'
-import type { HomeSummary } from '../types'
+import type { HomeSummary, Issue } from '../types'
+import EditIssueDialog from './EditIssueDialog.vue'
 
 const emit = defineEmits(['focusChanged'])
 
@@ -44,10 +45,43 @@ function fmtDate(iso: string): string {
 }
 
 onMounted(load)
+
+const editing = ref<Issue | null>(null)
+function openEdit(t: { key: string; project: string; summary: string; status: string; statusCategory: string; assignee: string; duedate: string; epicKey: string }) {
+  editing.value = {
+    key: t.key, project: t.project, summary: t.summary, type: '', status: t.status,
+    statusCategory: t.statusCategory, priority: '', assignee: t.assignee || '',
+    duedate: t.duedate, epicKey: t.epicKey, sprintId: 0, system: ''
+  }
+}
+function onEdited(updated: Issue | null) {
+  editing.value = null
+  if (!updated || !summary.value) return
+  const idx = summary.value.relatedTasks.findIndex(t => t.key === updated.key)
+  if (idx >= 0) summary.value.relatedTasks[idx] = { ...summary.value.relatedTasks[idx], ...updated }
+}
+
+const relatedColumns = [
+  { k: 'key', t: 'Key', w: 110 },
+  { k: 'project', t: '项目', w: 90 },
+  { k: 'summary', t: '标题', w: 0 },
+  { k: 'status', t: '状态', w: 120 },
+  { k: 'assignee', t: '经办人', w: 110 },
+  { k: 'duedate', t: '截止日', w: 100 },
+  { k: 'edit', t: '编辑', w: 56 },
+]
+const focusColumns = [
+  { k: 'key', t: 'Key', w: 110 },
+  { k: 'summary', t: '标题', w: 0 },
+  { k: 'status', t: '状态', w: 120 },
+  { k: 'duedate', t: '截止日', w: 110 },
+  { k: 'sprintId', t: '所属Sprint', w: 90 },
+  { k: 'op', t: '操作', w: 56 },
+]
 </script>
 
 <template>
-  <div style="max-width:1180px;margin:0 auto;padding:24px">
+  <div style="padding:20px 24px">
     <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
 
     <h2 style="margin-top:0;font-size:20px">首页总览</h2>
@@ -82,29 +116,30 @@ onMounted(load)
       <div v-if="!summary?.relatedTasks?.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
         暂无相关任务。去「配置管理」配置各项目的状态/报告人/经办人条件。
       </div>
-      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #bfdbfe;border-radius:8px;overflow:hidden">
+      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #bfdbfe;border-radius:8px;overflow:hidden;table-layout:fixed">
+        <colgroup>
+          <col v-for="col in relatedColumns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
+        </colgroup>
         <thead style="background:#eff6ff;color:#1d4ed8;font-size:12px">
           <tr>
-            <th style="text-align:left;padding:8px 10px">Key</th>
-            <th style="text-align:left;padding:8px 10px">项目</th>
-            <th style="text-align:left;padding:8px 10px">标题</th>
-            <th style="text-align:left;padding:8px 10px">状态</th>
-            <th style="text-align:left;padding:8px 10px">经办人</th>
-            <th style="text-align:left;padding:8px 10px">截止日</th>
+            <th v-for="col in relatedColumns" :key="col.k" style="text-align:left;padding:8px 10px;white-space:nowrap">{{ col.t }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="t in summary!.relatedTasks" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td :title="t.key" style="padding:8px 10px">
+            <td :title="t.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
             </td>
-            <td :title="t.project" style="padding:8px 10px">{{ t.project }}</td>
+            <td :title="t.project" style="padding:8px 10px;white-space:nowrap">{{ t.project }}</td>
             <td :title="t.summary" style="padding:8px 10px">{{ t.summary }}</td>
-            <td :title="t.status" style="padding:8px 10px">
+            <td :title="t.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <span :style="{color: t.statusCategory==='done' ? '#15803d' : '#374151'}">{{ t.status }}</span>
             </td>
-            <td :title="t.assignee || '-'" style="padding:8px 10px">{{ t.assignee || '-' }}</td>
-            <td :title="t.duedate || '-'" style="padding:8px 10px">{{ t.duedate || '-' }}</td>
+            <td :title="t.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.assignee || '-' }}</td>
+            <td :title="t.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ t.duedate || '-' }}</td>
+            <td style="padding:8px 10px;text-align:center">
+              <button @click="openEdit(t)" title="编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -115,36 +150,36 @@ onMounted(load)
       <div v-if="!summary?.focusCount" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
         暂无重点关注任务。去「周计划」页给任务打 ★，这里会聚合展示实时状态。
       </div>
-      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #fcd34d;border-radius:8px;overflow:hidden">
+      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #fcd34d;border-radius:8px;overflow:hidden;table-layout:fixed">
+        <colgroup>
+          <col v-for="col in focusColumns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
+        </colgroup>
         <thead style="background:#fffbeb;color:#b45309;font-size:12px">
           <tr>
-            <th style="text-align:left;padding:8px 10px">Key</th>
-            <th style="text-align:left;padding:8px 10px">标题</th>
-            <th style="text-align:left;padding:8px 10px">状态</th>
-            <th style="text-align:left;padding:8px 10px">截止日</th>
-            <th style="text-align:left;padding:8px 10px">所属Sprint</th>
-            <th style="text-align:left;padding:8px 10px">操作</th>
+            <th v-for="col in focusColumns" :key="col.k" style="text-align:left;padding:8px 10px;white-space:nowrap">{{ col.t }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="t in summary!.focusTasks" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td :title="t.key" style="padding:8px 10px">
+            <td :title="t.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
             </td>
             <td :title="t.summary" style="padding:8px 10px">{{ t.summary }}</td>
-            <td :title="t.status" style="padding:8px 10px">
+            <td :title="t.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <span :style="{color: t.statusCategory==='done' ? '#15803d' : '#374151'}">{{ t.status }}</span>
             </td>
-            <td :title="t.duedate || '-'" :style="{padding:'8px 10px', color: t.overdue ? '#b91c1c' : '#374151', fontWeight: t.overdue ? 600 : 400}">
+            <td :title="t.duedate || '-'" :style="{padding:'8px 10px', whiteSpace:'nowrap', color: t.overdue ? '#b91c1c' : '#374151', fontWeight: t.overdue ? 600 : 400}">
               {{ t.duedate || '-' }}<span v-if="t.overdue" style="margin-left:4px;font-size:12px">已逾期</span>
             </td>
-            <td :title="String(t.sprintId)" style="padding:8px 10px">{{ t.sprintId }}</td>
-            <td style="padding:8px 10px">
+            <td :title="String(t.sprintId)" style="padding:8px 10px;white-space:nowrap">{{ t.sprintId }}</td>
+            <td style="padding:8px 10px;text-align:center">
               <button @click="removeFocus(t.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px" title="取消关注">★</button>
             </td>
           </tr>
         </tbody>
       </table>
     </section>
+
+    <EditIssueDialog :issue="editing" @closed="onEdited" />
   </div>
 </template>

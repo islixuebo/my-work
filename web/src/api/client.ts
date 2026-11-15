@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 
@@ -25,6 +25,17 @@ export const apiClient = {
   getIssues: (id: number) => get<Issue[]>(`/api/sprints/${id}/issues`),
   getRequirements: () => get<Issue[]>('/api/requirements'),
   getDigitalProjects: () => get<Issue[]>('/api/digital-projects'),
+  getTransitions: (key: string) => get<TransitionInfo[]>(`/api/issues/${encodeURIComponent(key)}/transitions`),
+  updateIssue: async (key: string, body: Partial<{ summary: string; priority: string; assignee: string; duedate: string; description: string; status: string }>) => {
+    const r = await fetch(`/api/issues/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as { ok: boolean; issue: Issue | null; message?: string }
+  },
   getMyIssues: () => get<{ user: string; issues: Issue[] }>('/api/my-issues'),
   getBaseline: (id: number) => get<any>(`/api/sprints/${id}/baseline`),
   createBaseline: async (id: number) => {

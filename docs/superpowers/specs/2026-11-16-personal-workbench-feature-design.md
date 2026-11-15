@@ -139,7 +139,7 @@
 - 过滤栏：任务类型**多选**下拉 / 状态**多选**下拉（均自动从数据去重，可勾选多项） / 「只看与我相关」勾选（**默认开启**，按「配置管理 → 与我相关」的配置匹配：状态命中/报告人/经办人任一命中）/「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」（恢复默认：只看与我相关）
 - 分组列表：按 Epic 分组，每组标题+任务数；组内表格 Key（跳 JIRA）/标题/类型/状态（完成绿色）/截止日/★ 关注，所有表头可点击排序（升/降序切换）；无 Epic 归入「未关联数字化项目」
 
-**数据流**：`sync` → `GET /api/digital-projects`（后端按 `project=SDCDIGI` 读大表）→ 前端过滤 + 排序 + 按 epicKey 分组。
+**数据流**：`sync` → `GET /api/digital-projects`（后端按 `project=SDCDIGI` 读大表）→ 前端过滤 + 排序 + 按 epicKey 分组。行内「✎」弹出编辑对话框（标题/状态流转/经办人/截止日/优先级），`PUT /api/issues/:key` 反传 JIRA 成功后重拉该任务更新大表并局部刷新行。
 
 **接口**：`GET /api/digital-projects`、复用 `GET/POST/DELETE /api/focus`
 
@@ -158,7 +158,7 @@
 - 过滤栏：任务类型**多选**下拉 / 状态**多选**下拉 / 「只看未完结」勾选（**默认开启**，只看 `statusCategory != done`）/「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」，条件叠加生效
 - 分组列表：按 Epic 分组，每组标题+任务数；组内表格 Key（跳 JIRA）/标题/类型/状态（完成绿色）/负责人/截止日/★ 关注，所有表头可点击排序；无 Epic 归入「未关联数字化项目」
 
-**数据流**：`sync` → `GET /api/requirements`（后端按 `project=SDCDN` 读大表）→ 前端过滤 + 按 epicKey 分组。
+**数据流**：`sync` → `GET /api/requirements`（后端按 `project=SDCDN` 读大表）→ 前端过滤 + 按 epicKey 分组；行内「✎」编辑反传 JIRA（同模块四）。
 
 **接口**：`GET /api/requirements`、复用 `GET/POST/DELETE /api/focus`
 
@@ -220,7 +220,7 @@
 | `app_config:_id=related` | 与我相关配置 `projects[]: {project, statuses[], reporter, assignee}` | 二/四/六 |
 | `app_config:_id=issue_sync` | 增量同步水位 `lastSyncedAt` | 一 |
 
-## 附录 B：REST API 全表（22 个）
+## 附录 B：REST API 全表（24 个）
 
 | 方法 | 路径 | 模块 | 说明 |
 |---|---|---|---|
@@ -230,6 +230,8 @@
 | GET | `/api/sprints/:id/issues` | 三 | Sprint 周任务（读大表） |
 | GET | `/api/digital-projects` | 四 | SDCDIGI 全部任务（读大表） |
 | GET | `/api/requirements` | 五 | SDCDN 全部需求（读大表） |
+| GET | `/api/issues/:key/transitions` | 二/四/五 | 任务可用状态流转 |
+| PUT | `/api/issues/:key` | 二/四/五 | 修改任务并反传 JIRA（标题/状态/经办人/截止日/优先级），成功后重拉更新大表 |
 | POST | `/api/sprints/:id/baseline` | 三 | 生成基线（先强制同步） |
 | GET | `/api/sprints/:id/baseline` | 三 | 最新基线 |
 | GET | `/api/sprints/:id/reconcile` | 三 | 核对结果 |

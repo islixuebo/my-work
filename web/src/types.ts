@@ -18,6 +18,7 @@ export interface Issue {
   assignee: string
   reporter?: string
   duedate: string
+  deliveryDate?: string
   epicKey: string
   sprintId: number
   system: string
@@ -98,6 +99,12 @@ export interface FocusTask {
   duedate: string
   overdue: boolean
   sprintId: number
+}
+
+export interface TransitionInfo {
+  id: string
+  name: string
+  toStatus: string
 }
 
 export interface RelatedProject {

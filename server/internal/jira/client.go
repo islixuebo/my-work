@@ -1,6 +1,7 @@
 package jira
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -66,6 +67,42 @@ func (c *Client) do(apiPath string, query url.Values) ([]byte, error) {
 		return nil, fmt.Errorf("jira http %d: %s", resp.StatusCode, string(msg))
 	}
 	return body, nil
+}
+
+// doJSON 通用带 body 请求（POST/PUT），供任务编辑反传 JIRA 用。
+func (c *Client) doJSON(method, apiPath string, body any) ([]byte, error) {
+	c.mu.RLock()
+	base, token := c.base, c.token
+	c.mu.RUnlock()
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, base+apiPath, rd)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 400 {
+		msg := respBody
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		return nil, fmt.Errorf("jira http %d: %s", resp.StatusCode, string(msg))
+	}
+	return respBody, nil
 }
 
 // Myself 用临时客户端验证给定凭据，不污染当前客户端（测试连接用）。

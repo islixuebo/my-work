@@ -1,0 +1,25 @@
+- generic [ref=f1e3]:
+  - banner [ref=f1e4]:
+    - generic [ref=f1e5]: 个人工作台
+    - generic [ref=f1e6]: https://idv-jira.tcl.com
+  - generic [ref=f1e7]:
+    - complementary [ref=f1e8]:
+      - button "首页" [ref=f1e9] [cursor=pointer]
+      - button "我的任务" [ref=f1e10] [cursor=pointer]
+      - button "项目管理 ▾" [ref=f1e11] [cursor=pointer]:
+        - generic [ref=f1e12]: 项目管理
+        - generic [ref=f1e13]: ▾
+      - button "周计划" [ref=f1e14] [cursor=pointer]
+      - button "数字化项目" [ref=f1e15] [cursor=pointer]
+      - button "数字化需求" [ref=f1e16] [cursor=pointer]
+      - button "配置管理" [ref=f1e17] [cursor=pointer]
+    - main [ref=f1e18]:
+      - generic [ref=f1e19]:
+        - heading "首页总览" [level=2] [ref=f1e20]
+        - generic [ref=f1e21]: 当前周尚未生成基线，去「周计划」页点击「生成本周基线」后这里会显示统计。
+        - generic [ref=f1e22]:
+          - heading "📋 与我相关（0）按「配置管理 → 与我相关」的配置聚合" [level=3] [ref=f1e23]
+          - generic [ref=f1e24]: 暂无相关任务。去「配置管理」配置各项目的状态/报告人/经办人条件。
+        - generic [ref=f1e25]:
+          - heading "★ 重点关注（0）" [level=3] [ref=f1e26]
+          - generic [ref=f1e27]: 暂无重点关注任务。去「周计划」页给任务打 ★，这里会聚合展示实时状态。

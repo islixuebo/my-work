@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { apiClient } from '../api/client'
 import type { Issue } from '../types'
 import MultiSelect from './MultiSelect.vue'
+import EditIssueDialog from './EditIssueDialog.vue'
 import { useTableSort } from '../composables/useTableSort'
 
 const issues = ref<Issue[]>([])
@@ -21,6 +22,14 @@ const typeOptions = computed(() => [...new Set(issues.value.map(i => i.type))].f
 const statusOptions = computed(() => [...new Set(issues.value.map(i => i.status))].filter(Boolean).sort())
 const systemOptions = computed(() => [...new Set(issues.value.map(i => i.system))].filter(Boolean).sort())
 const undoneCount = computed(() => issues.value.filter(i => i.statusCategory !== 'done').length)
+
+const editing = ref<Issue | null>(null)
+function onEdited(updated: Issue | null) {
+  editing.value = null
+  if (!updated) return
+  const idx = issues.value.findIndex(i => i.key === updated.key)
+  if (idx >= 0) issues.value[idx] = { ...issues.value[idx], ...updated }
+}
 
 const filteredIssues = computed(() => issues.value.filter(i =>
   (!onlyUndone.value || i.statusCategory !== 'done') &&
@@ -98,8 +107,9 @@ const columns = [
   { k: 'type', t: '类型', w: 90 },
   { k: 'status', t: '状态', w: 130 },
   { k: 'assignee', t: '负责人', w: 110 },
-  { k: 'duedate', t: '截止日', w: 100 },
+  { k: 'deliveryDate', t: '交付日', w: 100 },
   { k: 'focus', t: '关注', w: 56 },
+  { k: 'edit', t: '编辑', w: 56 },
 ]
 </script>
 
@@ -162,15 +172,20 @@ const columns = [
               <span :style="{color: it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ it.status }}</span>
             </td>
             <td :title="it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.assignee || '-' }}</td>
-            <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
+            <td :title="it.deliveryDate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.deliveryDate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center">
               <button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
                 {{ focusSet.has(it.key) ? '★' : '☆' }}
               </button>
             </td>
+            <td style="padding:8px 10px;text-align:center">
+              <button @click="editing = it" title="编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
+
+    <EditIssueDialog :issue="editing" @closed="onEdited" />
   </div>
 </template>

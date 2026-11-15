@@ -39,12 +39,13 @@ func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
 	}
 	var jql string
 	full := last.IsZero()
-	const projects = "SDCDIGI, SDCDN"
+	// 范围：工作台两个固定项目 + 当前用户经办/报告的所有其他项目（「我的任务」跨项目）
+	const scope = "(project IN (SDCDIGI, SDCDN) OR assignee = currentUser() OR reporter = currentUser())"
 	if full {
-		jql = "project IN (" + projects + ") ORDER BY key ASC"
+		jql = scope + " ORDER BY key ASC"
 	} else {
 		from := last.Add(-60 * time.Second).Format("2006/01/02 15:04")
-		jql = fmt.Sprintf("project IN (%s) AND updated >= \"%s\" ORDER BY updated ASC", projects, from)
+		jql = fmt.Sprintf("%s AND updated >= \"%s\" ORDER BY updated ASC", scope, from)
 	}
 	issues, err := h.jc.SearchIssues(jql)
 	if err != nil {
@@ -55,7 +56,7 @@ func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
 		docs = append(docs, store.IssueDoc{
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
-			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
 			Raw: i.RawMap(),
 		})
 	}
@@ -79,7 +80,7 @@ func (h *Handler) sprintIssuesFromCache(sprintID int) ([]jira.Issue, error) {
 		issues = append(issues, jira.Issue{
 			Key: d.Key, Project: d.Project, Summary: d.Summary, Type: d.Type, Status: d.Status,
 			StatusCategory: d.StatusCategory, Priority: d.Priority, Assignee: d.Assignee, Reporter: d.Reporter,
-			Duedate: d.Duedate, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System,
+			Duedate: d.Duedate, DeliveryDate: d.DeliveryDate, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System,
 		})
 	}
 	return issues, nil
@@ -190,7 +191,7 @@ func (h *Handler) CreateBaseline(c *gin.Context) {
 		docs = append(docs, store.IssueDoc{
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
-			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
 			Raw: i.RawMap(),
 		})
 	}
@@ -595,7 +596,7 @@ func issueOut(docs []store.IssueDoc) []gin.H {
 		out = append(out, gin.H{
 			"key": d.Key, "project": d.Project, "summary": d.Summary, "type": d.Type,
 			"status": d.Status, "statusCategory": d.StatusCategory, "priority": d.Priority,
-			"assignee": d.Assignee, "reporter": d.Reporter, "duedate": d.Duedate, "epicKey": d.EpicKey, "sprintId": d.SprintID,
+			"assignee": d.Assignee, "reporter": d.Reporter, "duedate": d.Duedate, "deliveryDate": d.DeliveryDate, "epicKey": d.EpicKey, "sprintId": d.SprintID,
 			"system": d.System,
 		})
 	}
@@ -631,6 +632,118 @@ func (h *Handler) ListMyIssues(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"user": user, "issues": issueOut(docs)})
+}
+
+// GetIssueTransitions 返回任务可用的状态流转（前端编辑状态下拉）。
+func (h *Handler) GetIssueTransitions(c *gin.Context) {
+	ts, err := h.jc.GetTransitions(c.Param("key"))
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	out := make([]gin.H, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, gin.H{"id": t.ID, "name": t.Name, "toStatus": t.To.Name})
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// UpdateIssue 修改任务并反传 JIRA，成功后重拉该任务更新大表并返回最新数据。
+func (h *Handler) UpdateIssue(c *gin.Context) {
+	key := c.Param("key")
+	var body struct {
+		Summary     *string `json:"summary"`
+		Priority    *string `json:"priority"`
+		Assignee    *string `json:"assignee"`
+		Duedate     *string `json:"duedate"`
+		Description *string `json:"description"`
+		Status      *string `json:"status"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	fields := map[string]any{}
+	if body.Summary != nil && *body.Summary != "" {
+		fields["summary"] = *body.Summary
+	}
+	if body.Description != nil {
+		fields["description"] = *body.Description
+	}
+	if body.Priority != nil && *body.Priority != "" {
+		fields["priority"] = map[string]string{"name": *body.Priority}
+	}
+	if body.Duedate != nil {
+		if *body.Duedate == "" {
+			fields["duedate"] = nil // 空串=清除截止日（JIRA 要求 null）
+		} else {
+			fields["duedate"] = *body.Duedate
+		}
+	}
+	if body.Assignee != nil && *body.Assignee != "" {
+		name, err := h.jc.FindUserName(*body.Assignee)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "经办人解析失败：" + err.Error()})
+			return
+		}
+		fields["assignee"] = map[string]string{"name": name}
+	}
+	if len(fields) > 0 {
+		if err := h.jc.UpdateFields(key, fields); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
+		}
+	}
+	if body.Status != nil && *body.Status != "" {
+		ts, err := h.jc.GetTransitions(key)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
+		}
+		var tid string
+		for _, t := range ts {
+			if t.Name == *body.Status || t.To.Name == *body.Status {
+				tid = t.ID
+				break
+			}
+		}
+		if tid == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "状态「" + *body.Status + "」不在当前可用流转中"})
+			return
+		}
+		if err := h.jc.ApplyTransition(key, tid); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
+		}
+	}
+
+	// 重拉该任务最新数据，更新大表并返回
+	issues, err := h.jc.IssuesByKeys([]string{key})
+	if err != nil || len(issues) == 0 {
+		c.JSON(http.StatusOK, gin.H{"ok": true, "issue": nil, "message": "JIRA 已更新；快照稍后随同步刷新"})
+		return
+	}
+	i := issues[0]
+	docs := []store.IssueDoc{{
+		Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
+		StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
+		Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+		Raw: i.RawMap(),
+	}}
+	if err := h.st.UpsertIssues(context.Background(), docs); err != nil {
+		c.JSON(http.StatusOK, gin.H{"ok": true, "message": "JIRA 已更新；快照刷新失败：" + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"ok": true,
+		"issue": gin.H{
+			"key": i.Key, "project": i.Project, "summary": i.Summary, "type": i.Type,
+			"status": i.Status, "statusCategory": i.StatusCategory, "priority": i.Priority,
+			"assignee": i.Assignee, "reporter": i.Reporter, "duedate": i.Duedate,
+			"epicKey": i.EpicKey, "sprintId": i.SprintID, "system": i.System,
+		},
+	})
 }
 
 // GetRelatedConfig 返回「与我相关」配置；未配置时返回默认（SDCDIGI 需求未就绪）。
@@ -672,6 +785,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/sync", h.Sync)
 	r.GET("/api/my-issues", h.ListMyIssues)
 	r.GET("/api/requirements", h.ListRequirements)
+	r.GET("/api/issues/:key/transitions", h.GetIssueTransitions)
+	r.PUT("/api/issues/:key", h.UpdateIssue)
 	r.GET("/api/digital-projects", h.ListDigitalProjects)
 	r.GET("/api/home/summary", h.HomeSummary)
 	r.GET("/api/sprints", h.ListSprints)

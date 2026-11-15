@@ -20,6 +20,7 @@ type IssueDoc struct {
 	Assignee       string `bson:"assignee"`
 	Reporter       string `bson:"reporter"`
 	Duedate        string `bson:"duedate"`
+	DeliveryDate   string `bson:"deliveryDate"`
 	EpicKey        string `bson:"epicKey"`
 	SprintID       int    `bson:"sprintId"`
 	System         string `bson:"system"`
