@@ -2,11 +2,12 @@
 import { ref, provide } from 'vue'
 import HomePage from './components/HomePage.vue'
 import WeekPlanPage from './components/WeekPlanPage.vue'
+import DigitalProjectsPage from './components/DigitalProjectsPage.vue'
 import ConfigPage from './components/ConfigPage.vue'
 import type { JiraConfig } from './types'
 import { apiClient } from './api/client'
 
-const tab = ref<'home' | 'plan' | 'config'>('home')
+const tab = ref<'home' | 'plan' | 'digital' | 'config'>('home')
 const config = ref<JiraConfig | null>(null)
 
 // 提供给子组件共享的配置状态与刷新函数
@@ -28,6 +29,18 @@ refreshConfig().then(() => {
 function onSaved() {
   refreshConfig().then(() => { tab.value = 'plan' })
 }
+
+// 左侧菜单按钮样式：active 高亮；indent 为二级子项
+function menuBtn(active: boolean, indent = false) {
+  return {
+    display: 'block', width: '100%', textAlign: 'left' as const,
+    padding: indent ? '8px 14px 8px 26px' : '10px 14px',
+    border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: indent ? 13 : 14,
+    background: active ? '#e8f0fe' : 'transparent',
+    color: active ? '#1a73e8' : '#374151',
+    fontWeight: active ? 600 : 400
+  }
+}
 </script>
 
 <template>
@@ -37,23 +50,32 @@ function onSaved() {
       <span v-if="config?.configured" style="margin-left:auto;color:#8a9099;font-size:12px">{{ config.baseUrl }}</span>
     </header>
     <div style="flex:1;display:flex;min-height:0">
-      <aside style="width:180px;background:#fff;border-right:1px solid #e5e6eb;padding:16px 12px;display:flex;flex-direction:column;gap:6px;flex-shrink:0">
+      <aside style="width:180px;background:#fff;border-right:1px solid #e5e6eb;padding:16px 12px;display:flex;flex-direction:column;gap:4px;flex-shrink:0">
         <button
           @click="tab='home'"
-          :style="{display:'block',width:'100%',textAlign:'left',padding:'10px 14px',border:'none',borderRadius:6,cursor:'pointer',fontSize:14,background:tab==='home'?'#e8f0fe':'transparent',color:tab==='home'?'#1a73e8':'#374151',fontWeight:tab==='home'?600:400}"
+          :style="menuBtn(tab==='home')"
         >首页</button>
+
+        <div style="font-size:11px;color:#9ca3af;padding:10px 14px 4px;letter-spacing:1px">项目管理</div>
         <button
           @click="tab='plan'"
-          :style="{display:'block',width:'100%',textAlign:'left',padding:'10px 14px',border:'none',borderRadius:6,cursor:'pointer',fontSize:14,background:tab==='plan'?'#e8f0fe':'transparent',color:tab==='plan'?'#1a73e8':'#374151',fontWeight:tab==='plan'?600:400}"
-        >项目管理</button>
+          :style="menuBtn(tab==='plan', true)"
+        >周计划</button>
+        <button
+          @click="tab='digital'"
+          :style="menuBtn(tab==='digital', true)"
+        >数字化项目</button>
+
+        <div style="font-size:11px;color:#9ca3af;padding:10px 14px 4px;letter-spacing:1px">系统</div>
         <button
           @click="tab='config'"
-          :style="{display:'block',width:'100%',textAlign:'left',padding:'10px 14px',border:'none',borderRadius:6,cursor:'pointer',fontSize:14,background:tab==='config'?'#e8f0fe':'transparent',color:tab==='config'?'#1a73e8':'#374151',fontWeight:tab==='config'?600:400}"
+          :style="menuBtn(tab==='config', true)"
         >配置管理</button>
       </aside>
       <main style="flex:1;overflow:auto;min-width:0">
         <HomePage v-if="tab==='home'" />
         <WeekPlanPage v-else-if="tab==='plan'" :config="config" />
+        <DigitalProjectsPage v-else-if="tab==='digital'" />
         <ConfigPage v-else :config="config" @saved="onSaved" />
       </main>
     </div>
