@@ -73,7 +73,7 @@ func New(uri string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	db := cli.Database("工作台")
+	db := cli.Database("jira_panel")
 	s := &Store{
 		baselines:  db.Collection("baselines"),
 		focus:      db.Collection("focus_tasks"),

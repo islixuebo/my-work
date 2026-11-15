@@ -1,85 +1,83 @@
-# JIRA 个人工作面板
+# 个人工作台
 
-针对 JIRA `SDCDIGI` 项目的**周计划基线核对**面板：查看每周 Sprint 计划，周初锁定基线，随时核对出「已完成 / 未完成 / 移走 / 新增 / 逾期」，并支持标记重点关注任务。可在「设置」页配置 JIRA 地址与 PAT。
+针对 JIRA `SDCDIGI` 项目的**个人工作台**：周初锁定基线，周内随时核出「已完成 / 未完成 / 移走 / 新增 / 逾期」，并提供首页总览、数字化项目视图、重点关注、DeepSeek AI 周报与面板内配置管理。
+
+完整功能设计见 `docs/superpowers/specs/2026-11-16-personal-workbench-feature-design.md`。
 
 ## 技术栈
 
-- 前端：Vue 3.5 + Vite + TypeScript（目标为 Vue Vapor Mode，当前因官方 Vapor 工具链未稳定，暂用 `createApp`；组件与 Vapor 兼容）
-- 后端：Go 1.23 + Gin
-- 数据库：MongoDB 7
-- 数据源：JIRA Server REST（`/rest/api/2`、`/rest/agile/1.0`）
+- 前端：Vue 3.5 + Vite + TypeScript（目标 Vapor Mode，因官方工具链未稳定暂用 `createApp`；组件与 Vapor 兼容）
+- 后端：Go 1.23 + Gin + mongo-driver
+- 数据库：MongoDB（podman rootless 容器 `jira-mongo`，mongo:9.0，端口 27017）
+- 数据源：JIRA Server REST（`/rest/api/2`、`/rest/agile/1.0`，Bearer PAT）
+- AI：DeepSeek（OpenAI 兼容接口）
 
 ## 功能
 
-- **周计划**：列出 SDCDIGI 全部周 Sprint，进入页面默认选中当前周
-- **基线核对**：生成基线快照 → 对比当前态 → 分「已完成/未完成/移走(原周→现周)/新增/逾期」展示
-- **KPI**：计划总数 / 完成数 / 未完成 / 逾期数 / 移走数 / 新增数 / 完成率
-- **重点关注**：给任意任务打 ★，跨周保留、置顶展示
-- **配置管理**：面板内配置 JIRA 地址与 PAT，测试连接，保存即时生效（热更新，无需重启）
-- **AI 周报**：配置 DeepSeek（地址/Key/模型）后可一键把核对结果生成「本周进展 / 风险与问题 / 下周计划」三段式中文周报，可复制
+- **首页**：当前周 KPI + 重点关注任务聚合（状态/截止日/逾期标红）
+- **项目管理 → 周计划**：Sprint 选择（默认当前周，日期显示为 年-月-日（周几））、基线生成、核对分组、KPI、★ 重点关注、AI 周报生成与复制
+- **项目管理 → 数字化项目**：当前周任务按 Epic 分组，支持任务类型/状态/只看关注/关键字过滤
+- **配置管理**：JIRA 地址/PAT 与 DeepSeek 地址/Key/模型（模型从官方 `/v1/models` 拉取下拉），测试连接、脱敏展示、保存即时生效
+- **任务大表**：`issue_cache` 存全量任务，首次全量、之后按 `updated >= 上次同步-60s` 增量同步，所有功能引用同一张表
 
 ## 本地运行
 
 ### 前置
 - Go 1.23+（本环境在 `~/.local/go/bin/go`，需 `export PATH="$HOME/.local/go/bin:$PATH"`）
 - Node.js 18+（本环境 v24）
-- MongoDB 7（本地 `mongod` 或 Docker）
+- MongoDB（podman rootless：`podman run -d --name jira-mongo -p 27017:27017 docker.io/library/mongo:9.0`；环境重启后 `podman start jira-mongo`）
 
-### 1. 启动 MongoDB
-```bash
-# Docker（需要能运行 docker）
-docker run -d -p 27017:27017 --name jira-mongo mongo:7
-# 或本地 mongod
-mongod --dbpath /path/to/db --port 27017
-```
-
-### 2. 启动后端
+### 1. 启动后端
 ```bash
 cd server
 export PATH="$HOME/.local/go/bin:$PATH"
 go mod tidy
 go run ./cmd/server          # 默认监听 :8081
 ```
-- 首次启动会从 `~/.codebuddy/config/jira.json` 读取 `base_url`/`token` 作为初始配置写入 MongoDB `app_config`；之后以面板「设置」页的配置为准。
-- 可用环境变量：`MONGO_URI`（默认 `mongodb://localhost:27017`）、`ADDR`（默认 `:8081`）。
+- 首次启动从 `~/.codebuddy/config/jira.json` 读取 `base_url`/`token` 播种到 MongoDB `app_config`，之后以面板「配置管理」页为准。
+- 环境变量：`MONGO_URI`（默认 `mongodb://localhost:27017`）、`ADDR`（默认 `:8081`）。
 
-### 3. 启动前端
+### 2. 启动前端
 ```bash
 cd web
 npm install
 npm run dev                  # 默认 http://localhost:5173，/api 代理到 :8081
 ```
 
-浏览器打开 `http://localhost:5173`。首次进入若未配置 PAT 会自动跳到「设置」页。
+浏览器打开 `http://localhost:5173`。首次进入若未配置 PAT 会自动跳到「配置管理」页。
 
 ## API
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/sprints` | Sprint 列表（带 `isCurrent`） |
-| GET | `/api/sprints/:id/issues` | Sprint 当前 issue（5min 缓存） |
-| POST | `/api/sprints/:id/baseline` | 生成基线 |
-| GET | `/api/sprints/:id/baseline` | 最新基线 |
+| POST | `/api/sync` | 增量同步任务大表（首次全量） |
+| GET | `/api/home/summary` | 首页总览（KPI + 关注任务详情） |
+| GET | `/api/sprints` | Sprint 列表（当前周判定，实时 JIRA） |
+| GET | `/api/sprints/:id/issues` | Sprint 任务（读大表） |
+| POST/GET | `/api/sprints/:id/baseline` | 生成/读取基线 |
 | GET | `/api/sprints/:id/reconcile` | 核对结果 |
-| GET/POST | `/api/focus` , `/api/focus/:key` | 重点关注 |
-| GET/PUT | `/api/config` | 读取/更新 JIRA 配置（PAT 脱敏） |
+| GET/POST/DELETE | `/api/focus` , `/api/focus/:key` | 重点关注 |
+| GET/PUT | `/api/config` | JIRA 配置（PAT 脱敏） |
 | POST | `/api/config/test` | 测试 JIRA 连接 |
-| GET/PUT | `/api/ai/config` | 读取/更新 DeepSeek 配置（Key 脱敏） |
+| GET/PUT | `/api/ai/config` | DeepSeek 配置（Key 脱敏） |
 | POST | `/api/ai/config/test` | 测试 DeepSeek 连接 |
-| POST | `/api/sprints/:id/report` | 基于核对结果生成 AI 周报 |
+| POST | `/api/ai/models` | 从官方拉取模型列表 |
+| POST | `/api/sprints/:id/report` | 生成 AI 周报 |
 
 ## 数据模型（MongoDB `jira_panel`）
 
+- `issue_cache`：任务大表，每 key 一文档（summary/type/status/statusCategory/priority/assignee/duedate/epicKey/sprintId）
 - `baselines`：基线快照（含每 issue 的 `statusCategory`）
 - `focus_tasks`：重点关注标记（`{key, note, createdAt}`）
-- `app_config`：JIRA 配置（`_id=jira`，PAT 明文仅存本地库）+ DeepSeek 配置（`_id=deepseek`，API Key 明文仅存本地库）
+- `app_config`：`_id=jira`（JIRA 配置）、`_id=deepseek`（DeepSeek 配置）、`_id=issue_sync`（同步水位）
+- PAT / API Key 明文仅存本地 MongoDB，API 返回脱敏值，不入 git
 
 ## 验证状态
 
 - ✅ Go 后端 `go build ./...`、`go test ./...` 通过
-- ✅ 真实 JIRA 联调：Sprint 列表、当前周判定、29 条 issue 字段映射（sprintId/epic/due/statusCategory）正常
+- ✅ 真实 JIRA 联调：Sprint 列表、当前周判定、29 条 issue 字段映射正常
 - ✅ DeepSeek 客户端单测：`httptest` 覆盖连通成功/401/API error/空 choices/错误 JSON、prompt 三段式与脱敏断言
 - ✅ 前端 `vue-tsc` 类型检查 + `vite build` 通过
-- ⚠️ MongoDB 持久化链路端到端未在本环境验证（本环境 Docker daemon 需 sudo 密码、无本地 mongod）；代码为标准 mongo-driver CRUD
-- ⚠️ DeepSeek 真实连通/周报生成需你在「设置」页填入 Key 后验证（本环境无你的 Key，不假设）
-- ℹ️ Go 直连 JIRA 实测 200（无 curl 场景的 403 问题）
+- ✅ MongoDB 端到端：配置保存、基线、核对、首页、885 条全量 + 12 条增量同步
+- ⚠️ DeepSeek 真实周报生成待在「配置管理」页填 Key 后验证
+- ⚠️ WSL 内网路由：当前 WSL 未继承 Windows 企业准入路由，实时 JIRA 接口可能 502（大表快照功能不受影响）；重连准入后 `wsl --shutdown` 再重开 WSL
