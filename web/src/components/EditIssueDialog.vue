@@ -110,6 +110,25 @@ function close(updated: Issue | null) {
 
 const assigneeFocused = ref(false)
 const assigneeSearching = ref(false)
+// 建议列表 Teleport 到 body + fixed 定位，避免被弹窗滚动区裁切
+const sugStyle = ref<Record<string, string>>({})
+const assigneeInput = ref<HTMLInputElement | null>(null)
+function updateSugPos() {
+  const el = assigneeInput.value
+  if (!el) return
+  const r = el.getBoundingClientRect()
+  const listH = 210
+  const below = window.innerHeight - r.bottom
+  const openUp = below < listH + 8 && r.top > listH + 8
+  sugStyle.value = {
+    position: 'fixed',
+    left: r.left + 'px',
+    width: r.width + 'px',
+    ...(openUp
+      ? { bottom: (window.innerHeight - r.top + 4) + 'px' }
+      : { top: (r.bottom + 4) + 'px' })
+  }
+}
 async function searchAssigneeNow() {
   if (!props.issue) return
   assigneeSearching.value = true
@@ -117,6 +136,8 @@ async function searchAssigneeNow() {
     assignees.value = await apiClient.getAssignableUsers(props.issue.key, form.value.assignee.trim())
   } catch { /* 保留原列表 */ }
   assigneeSearching.value = false
+  await new Promise(r => setTimeout(r))
+  updateSugPos()
 }
 function searchAssignee() {
   const q = form.value.assignee.trim()
@@ -129,6 +150,7 @@ function searchAssignee() {
 function onAssigneeFocus() {
   if (!form.value.assignee.trim()) return // 空输入不弹无关列表
   assigneeFocused.value = true
+  updateSugPos()
   searchAssigneeNow()
 }
 function pickAssignee(displayName: string) {
@@ -201,23 +223,15 @@ function onAssigneeBlur() {
             <div class="row" style="position:relative">
               <label>经办人（输入即搜 JIRA 用户）</label>
               <input
+                ref="assigneeInput"
                 v-model="form.assignee"
                 class="inp"
                 placeholder="输入名字搜索，如：李雪波"
-                @input="searchAssignee(); assigneeFocused = !!form.assignee.trim()"
+                @input="searchAssignee(); assigneeFocused = !!form.assignee.trim(); updateSugPos()"
                 @focus="onAssigneeFocus()"
                 @blur="onAssigneeBlur()"
               />
               <span v-if="assigneeSearching" class="searching">搜索中…</span>
-              <div v-if="assigneeFocused && form.assignee.trim()" class="sug">
-                <div
-                  v-for="u in assignees"
-                  :key="u.name"
-                  class="sugItem"
-                  @mousedown.prevent="pickAssignee(u.displayName)"
-                >{{ u.displayName }}<span class="sugName">{{ u.name }}</span></div>
-                <div v-if="!assignees.length && !assigneeSearching" class="sugItem none">无匹配用户</div>
-              </div>
             </div>
             <div class="row">
               <label>截止日</label>
@@ -241,6 +255,19 @@ function onAssigneeBlur() {
       </div>
     </div>
   </transition>
+
+  <!-- 经办人建议列表：Teleport 到 body + fixed，避免被弹窗滚动区裁切 -->
+  <Teleport to="body">
+    <div v-if="open && assigneeFocused && form.assignee.trim()" class="sug" :style="sugStyle">
+      <div
+        v-for="u in assignees"
+        :key="u.name"
+        class="sugItem"
+        @mousedown.prevent="pickAssignee(u.displayName)"
+      >{{ u.displayName }}<span class="sugName">{{ u.name }}</span></div>
+      <div v-if="!assignees.length && !assigneeSearching" class="sugItem none">无匹配用户</div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -318,9 +345,9 @@ function onAssigneeBlur() {
 
 .searching { position: absolute; right: 10px; bottom: 12px; font-size: 11px; color: #9ca3af; }
 .sug {
-  position: absolute; top: 100%; left: 0; right: 0; z-index: 30;
-  margin-top: 4px; background: #fff; border: 1px solid #e5e6eb; border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, .15);
+  z-index: 300;
+  background: #fff; border: 1px solid #e5e6eb; border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .18);
   max-height: 200px; overflow: auto;
 }
 .sugItem {

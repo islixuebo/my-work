@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, provide } from 'vue'
+import { ref, provide, onMounted } from 'vue'
 import HomePage from './components/HomePage.vue'
 import MyTasksPage from './components/MyTasksPage.vue'
 import WeekPlanPage from './components/WeekPlanPage.vue'
@@ -8,6 +8,10 @@ import RequirementsPage from './components/RequirementsPage.vue'
 import ConfigPage from './components/ConfigPage.vue'
 import type { JiraConfig } from './types'
 import { apiClient } from './api/client'
+import { installCellTip } from './utils/cellTip'
+
+// 全局单元格悬浮提示：悬停表格单元格显示完整内容并支持复制
+onMounted(installCellTip)
 
 const tab = ref<'home' | 'my' | 'plan' | 'digital' | 'requirements' | 'config'>('home')
 const pmOpen = ref(true) // 「项目管理」分组展开/收起
