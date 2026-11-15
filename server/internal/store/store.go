@@ -61,7 +61,9 @@ type Store struct {
 func New(uri string) (*Store, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cli, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
+	// 短 server-selection 超时：Mongo 不可用时快速失败降级，不阻塞启动（默认 30s 会卡死启动流程）。
+	cli, err := mongo.Connect(ctx, options.Client().ApplyURI(uri).
+		SetServerSelectionTimeout(2*time.Second).SetConnectTimeout(2*time.Second))
 	if err != nil {
 		return nil, err
 	}
