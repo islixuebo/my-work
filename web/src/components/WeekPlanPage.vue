@@ -45,6 +45,8 @@ async function load() {
   error.value = ''
   report.value = ''
   reportMsg.value = ''
+  risk.value = ''
+  riskMsg.value = ''
   try {
     try { await apiClient.syncIssues() } catch { /* 同步失败降级用快照 */ }
     const b = await apiClient.getBaseline(selectedId.value)
@@ -124,6 +126,28 @@ async function copyReport() {
     reportMsg.value = '已复制到剪贴板'
   } catch {
     reportMsg.value = '复制失败，请手动选择文本复制'
+  }
+}
+
+// —— AI 风险分析 ——
+const risk = ref('')
+const riskBusy = ref(false)
+const riskMsg = ref('')
+async function genRisk() {
+  if (selectedId.value == null) return
+  riskBusy.value = true
+  riskMsg.value = ''
+  risk.value = ''
+  try {
+    const r = await apiClient.aiRiskAnalysis(selectedId.value)
+    if (r.error === 'no_baseline') riskMsg.value = '请先生成本周基线'
+    else if (r.error === 'not_configured') riskMsg.value = '请先在「配置管理」页配置 DeepSeek'
+    else if (r.error) riskMsg.value = '分析失败：' + r.error
+    else risk.value = r.analysis || ''
+  } catch (e: any) {
+    riskMsg.value = '分析失败：' + e.message
+  } finally {
+    riskBusy.value = false
   }
 }
 
@@ -241,6 +265,9 @@ async function onEdited(updated: Issue | null) {
       <button :disabled="!hasBaseline || reportBusy" @click="genReport" style="padding:7px 16px;border:none;background:#7c3aed;color:#fff;border-radius:6px;cursor:pointer">
         {{ reportBusy ? '生成中…' : '生成周报' }}
       </button>
+      <button :disabled="!hasBaseline || riskBusy" @click="genRisk" style="padding:7px 16px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;border-radius:6px;cursor:pointer">
+        {{ riskBusy ? '分析中…' : 'AI 风险分析' }}
+      </button>
       <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#6b7280">
         截止日范围 <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
       </span>
@@ -281,6 +308,13 @@ async function onEdited(updated: Issue | null) {
       <p v-if="reportBusy" style="color:#7c3aed;font-size:13px">DeepSeek 正在生成周报，请稍候…</p>
       <p v-if="reportMsg && !report" :style="{fontSize:13,color:reportMsg.startsWith('已复制')?'#15803d':'#b45309'}">{{ reportMsg }}</p>
       <p v-else-if="reportMsg" :style="{fontSize:12,color:'#9ca3af'}">{{ reportMsg }}</p>
+    </section>
+
+    <section v-if="risk || riskMsg || riskBusy" style="margin-bottom:22px">
+      <h3 style="font-size:16px;margin:0">AI 风险分析</h3>
+      <pre v-if="risk" style="white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #d8b4fe;border-radius:8px;padding:16px;font-size:13px;line-height:1.7;margin:10px 0 0">{{ risk }}</pre>
+      <p v-if="riskBusy" style="color:#7c3aed;font-size:13px">DeepSeek 正在分析风险，请稍候…</p>
+      <p v-if="riskMsg && !risk" style="font-size:13px;color:#b45309">{{ riskMsg }}</p>
     </section>
 
     <section v-if="focusKeys.length" style="margin-bottom:22px">

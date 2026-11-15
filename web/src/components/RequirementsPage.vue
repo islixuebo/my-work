@@ -135,6 +135,29 @@ async function toggleFocus(key: string) {
   }
 }
 
+// —— AI 分组摘要 ——
+const aiSummaries = ref<Record<string, { loading?: boolean; text?: string; error?: string }>>({})
+function aiState(epic: string) { return aiSummaries.value[epic] }
+async function toggleAISummary(grp: { epic: string }) {
+  const k = grp.epic
+  const cur = aiSummaries.value[k]
+  if (cur && !cur.loading && cur.text) {
+    const next = { ...aiSummaries.value }
+    delete next[k]
+    aiSummaries.value = next
+    return
+  }
+  aiSummaries.value = { ...aiSummaries.value, [k]: { loading: true } }
+  try {
+    const r = await apiClient.aiEpicSummary('SDCDN', k === '未关联数字化项目' ? '' : k)
+    if (r.error === 'not_configured') aiSummaries.value = { ...aiSummaries.value, [k]: { error: '请先在「配置管理」页配置 DeepSeek' } }
+    else if (r.error) aiSummaries.value = { ...aiSummaries.value, [k]: { error: r.message || r.error } }
+    else aiSummaries.value = { ...aiSummaries.value, [k]: { text: r.summary || '（无摘要）' } }
+  } catch (e: any) {
+    aiSummaries.value = { ...aiSummaries.value, [k]: { error: '生成失败：' + e.message } }
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
@@ -220,7 +243,16 @@ const columns = [
       {{ loading ? '加载中…' : '当前无匹配需求。' }}
     </div>
     <div v-for="grp in epicGroups" :key="grp.epic" style="margin-bottom:18px">
-      <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8">{{ grp.epic }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ grp.items.length }} 条</span></h3>
+      <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8;display:flex;align-items:center;gap:8px">
+        <span>{{ grp.epic }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ grp.items.length }} 条</span></span>
+        <button @click="toggleAISummary(grp)" style="padding:2px 10px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;border-radius:6px;cursor:pointer;font-size:12px;font-weight:400">
+          {{ aiState(grp.epic)?.loading ? '生成中…' : (aiState(grp.epic)?.text ? '收起摘要' : 'AI 摘要') }}
+        </button>
+      </h3>
+      <div v-if="aiState(grp.epic)" style="background:#faf5ff;border:1px solid #d8b4fe;border-radius:8px;padding:10px 14px;font-size:13px;line-height:1.7;color:#4b5563;margin-bottom:8px">
+        <span v-if="aiState(grp.epic)!.error" style="color:#b45309">{{ aiState(grp.epic)!.error }}</span>
+        <template v-else>{{ aiState(grp.epic)!.text }}</template>
+      </div>
       <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;table-layout:fixed">
         <colgroup>
           <col v-for="col in columns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />

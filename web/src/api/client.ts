@@ -131,5 +131,21 @@ export const apiClient = {
     const data = await r.json()
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as ReportResult
+  },
+  aiEpicSummary: async (project: string, epicKey: string) => {
+    const r = await fetch('/api/ai/epic-summary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project, epicKey })
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as { summary?: string; error?: string; message?: string }
+  },
+  aiRiskAnalysis: async (sprintId: number) => {
+    const r = await fetch(`/api/ai/risk-analysis/${sprintId}`, { method: 'POST' })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as { analysis?: string; error?: string; message?: string }
   }
 }

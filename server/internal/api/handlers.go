@@ -510,6 +510,103 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"report": report, "sprintName": sprintName, "model": cfg.Model})
 }
 
+// aiClientOrRespond 读取 AI 配置并构造客户端；未配置时写响应并返回 nil。
+func (h *Handler) aiClientOrRespond(c *gin.Context) *ai.Client {
+	cfg, err := h.st.GetAIConfig(context.Background())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return nil
+	}
+	if cfg == nil || cfg.APIKey == "" {
+		c.JSON(http.StatusOK, gin.H{"error": "not_configured", "message": "请先在配置管理页配置 DeepSeek"})
+		return nil
+	}
+	return ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model)
+}
+
+// EpicAISummary AI 生成 Epic 分组摘要（epicKey 为空表示「未关联数字化项目」）。
+func (h *Handler) EpicAISummary(c *gin.Context) {
+	var body struct {
+		Project string `json:"project"`
+		EpicKey string `json:"epicKey"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Project == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "project 必填"})
+		return
+	}
+	cli := h.aiClientOrRespond(c)
+	if cli == nil {
+		return
+	}
+	docs, err := h.st.GetIssuesByProject(context.Background(), body.Project)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	// Epic 标题从大表取（Epic 本身也是一条 issue）
+	epicTitle := ""
+	items := make([]ai.EpicIssue, 0, len(docs))
+	for _, d := range docs {
+		if d.Key == body.EpicKey {
+			epicTitle = d.Summary
+		}
+		if d.EpicKey == body.EpicKey {
+			items = append(items, ai.EpicIssue{
+				Key: d.Key, Summary: d.Summary, Type: d.Type,
+				Status: d.Status, Due: d.Duedate, Assignee: d.Assignee,
+			})
+		}
+	}
+	if len(items) == 0 {
+		c.JSON(http.StatusOK, gin.H{"error": "empty", "message": "该分组无任务"})
+		return
+	}
+	summary, err := cli.EpicSummary(context.Background(), body.Project, epicTitle, items)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"summary": summary})
+}
+
+// RiskAIAnalysis 基于周计划核对数据生成 AI 风险分析。
+func (h *Handler) RiskAIAnalysis(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	cli := h.aiClientOrRespond(c)
+	if cli == nil {
+		return
+	}
+	base, err := h.st.LatestBaseline(context.Background(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if base == nil {
+		c.JSON(http.StatusOK, gin.H{"error": "no_baseline", "message": "请先生成本周基线"})
+		return
+	}
+	cur, err := h.sprintIssuesFromCache(id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	bi := make([]reconcile.Issue, 0, len(base.Issues))
+	for _, d := range base.Issues {
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, SprintID: d.SprintID, Duedate: d.Duedate})
+	}
+	ci := make([]reconcile.Issue, 0, len(cur))
+	for _, i := range cur {
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, StatusCategory: i.StatusCategory, SprintID: i.SprintID, Duedate: i.Duedate})
+	}
+	r := reconcile.Reconcile(bi, ci, time.Now())
+	analysis, err := cli.RiskAnalysis(context.Background(), base.SprintName, r)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"analysis": analysis})
+}
+
 // HomeSummary 首页总览：当前周 KPI + 重点关注任务实时详情。
 func (h *Handler) HomeSummary(c *gin.Context) {
 	// 与我相关清单（按配置：状态/报告人/经办人），与 Sprint 无关，无论有无当前周都返回
@@ -888,4 +985,6 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/ai/config/test", h.TestAIConfig)
 	r.POST("/api/ai/models", h.ListAIModels)
 	r.POST("/api/sprints/:id/report", h.GenerateReport)
+	r.POST("/api/ai/epic-summary", h.EpicAISummary)
+	r.POST("/api/ai/risk-analysis/:id", h.RiskAIAnalysis)
 }
