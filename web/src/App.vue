@@ -2,11 +2,12 @@
 import { ref, provide } from 'vue'
 import HomePage from './components/HomePage.vue'
 import WeekPlanPage from './components/WeekPlanPage.vue'
+import DigitalProjectsPage from './components/DigitalProjectsPage.vue'
 import ConfigPage from './components/ConfigPage.vue'
 import type { JiraConfig } from './types'
 import { apiClient } from './api/client'
 
-const tab = ref<'home' | 'plan' | 'config'>('home')
+const tab = ref<'home' | 'plan' | 'digital' | 'config'>('home')
 const config = ref<JiraConfig | null>(null)
 
 // 提供给子组件共享的配置状态与刷新函数
@@ -59,6 +60,10 @@ function menuBtn(active: boolean, indent = false) {
           :style="menuBtn(tab==='plan')"
         >项目管理</button>
         <button
+          @click="tab='digital'"
+          :style="menuBtn(tab==='digital', true)"
+        >数字化项目</button>
+        <button
           @click="tab='config'"
           :style="menuBtn(tab==='config')"
         >配置管理</button>
@@ -66,6 +71,7 @@ function menuBtn(active: boolean, indent = false) {
       <main style="flex:1;overflow:auto;min-width:0">
         <HomePage v-if="tab==='home'" />
         <WeekPlanPage v-else-if="tab==='plan'" :config="config" />
+        <DigitalProjectsPage v-else-if="tab==='digital'" />
         <ConfigPage v-else :config="config" @saved="onSaved" />
       </main>
     </div>
