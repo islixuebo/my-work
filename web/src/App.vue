@@ -44,7 +44,7 @@ function onSaved() {
         <button
           @click="tab='config'"
           :style="{display:'block',width:'100%',textAlign:'left',padding:'10px 14px',border:'none',borderRadius:6,cursor:'pointer',fontSize:14,background:tab==='config'?'#e8f0fe':'transparent',color:tab==='config'?'#1a73e8':'#374151',fontWeight:tab==='config'?600:400}"
-        >设置</button>
+        >配置管理</button>
       </aside>
       <main style="flex:1;overflow:auto;min-width:0">
         <WeekPlanPage v-if="tab==='plan'" :config="config" />
