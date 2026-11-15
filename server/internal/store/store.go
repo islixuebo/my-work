@@ -223,6 +223,19 @@ func (s *Store) GetIssuesBySprint(ctx context.Context, sprintID int) ([]IssueDoc
 	return docs, nil
 }
 
+// GetIssuesByProjectAndStatus 返回快照中某项目某状态的全部任务。
+func (s *Store) GetIssuesByProjectAndStatus(ctx context.Context, project, status string) ([]IssueDoc, error) {
+	cur, err := s.issueCache.Find(ctx, bson.M{"project": project, "status": status})
+	if err != nil {
+		return nil, err
+	}
+	var docs []IssueDoc
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	return docs, nil
+}
+
 // GetIssuesByProject 返回快照中某项目的全部任务。
 func (s *Store) GetIssuesByProject(ctx context.Context, project string) ([]IssueDoc, error) {
 	cur, err := s.issueCache.Find(ctx, bson.M{"project": project})

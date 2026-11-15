@@ -77,6 +77,35 @@ onMounted(load)
       当前周尚未生成基线，去「周计划」页点击「生成本周基线」后这里会显示统计。
     </div>
 
+    <section style="margin-bottom:24px">
+      <h3 style="font-size:16px">📋 需求未就绪（{{ summary?.pendingRequirements?.length ?? 0 }}）<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:6px">SDCDIGI 待跟进需求</span></h3>
+      <div v-if="!summary?.pendingRequirements?.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
+        暂无需求未就绪的任务。
+      </div>
+      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #bfdbfe;border-radius:8px;overflow:hidden">
+        <thead style="background:#eff6ff;color:#1d4ed8;font-size:12px">
+          <tr>
+            <th style="text-align:left;padding:8px 10px">Key</th>
+            <th style="text-align:left;padding:8px 10px">标题</th>
+            <th style="text-align:left;padding:8px 10px">经办人</th>
+            <th style="text-align:left;padding:8px 10px">截止日</th>
+            <th style="text-align:left;padding:8px 10px">所属数字化项目</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="t in summary!.pendingRequirements" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
+            <td style="padding:8px 10px">
+              <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
+            </td>
+            <td style="padding:8px 10px">{{ t.summary }}</td>
+            <td style="padding:8px 10px">{{ t.assignee || '-' }}</td>
+            <td style="padding:8px 10px">{{ t.duedate || '-' }}</td>
+            <td style="padding:8px 10px">{{ t.epicKey || '-' }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
     <section>
       <h3 style="font-size:16px">★ 重点关注（{{ summary?.focusCount ?? 0 }}）</h3>
       <div v-if="!summary?.focusCount" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">

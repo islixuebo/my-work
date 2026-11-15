@@ -98,11 +98,22 @@ export interface FocusTask {
   sprintId: number
 }
 
+export interface PendingRequirement {
+  key: string
+  summary: string
+  status: string
+  statusCategory: string
+  assignee: string
+  duedate: string
+  epicKey: string
+}
+
 export interface HomeSummary {
   currentSprint: { id: number; name: string; startDate: string; endDate: string } | null
   kpi: HomeKPI | null
   focusTasks: FocusTask[]
   focusCount: number
+  pendingRequirements: PendingRequirement[]
 }
 
 export interface ReportResult {

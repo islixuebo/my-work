@@ -11,6 +11,7 @@ const error = ref('')
 
 const filterType = ref<string[]>([])
 const filterStatus = ref<string[]>([])
+const onlyNotReady = ref(true)
 const onlyFocus = ref(false)
 const searchText = ref('')
 const focusSet = ref<Set<string>>(new Set())
@@ -19,11 +20,14 @@ const typeOptions = computed(() => [...new Set(issues.value.map(i => i.type))].f
 const statusOptions = computed(() => [...new Set(issues.value.map(i => i.status))].filter(Boolean).sort())
 
 const filteredIssues = computed(() => issues.value.filter(i =>
+  (!onlyNotReady.value || i.status === '需求未就绪') &&
   (!filterType.value.length || filterType.value.includes(i.type)) &&
   (!filterStatus.value.length || filterStatus.value.includes(i.status)) &&
   (!onlyFocus.value || focusSet.value.has(i.key)) &&
   (!searchText.value || i.summary.toLowerCase().includes(searchText.value.toLowerCase()) || i.key.toLowerCase().includes(searchText.value.toLowerCase()))
 ))
+
+const notReadyCount = computed(() => issues.value.filter(i => i.status === '需求未就绪').length)
 
 const { sortBy, icon, sorted: sortedIssues } = useTableSort<Issue>(
   filteredIssues,
@@ -42,8 +46,9 @@ const epicGroups = computed(() => {
     .sort((a, b) => b.items.length - a.items.length)
 })
 
-const hasFilter = computed(() => filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!searchText.value)
+const hasFilter = computed(() => !onlyNotReady.value || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!searchText.value)
 function clearFilters() {
+  onlyNotReady.value = true
   filterType.value = []
   filterStatus.value = []
   onlyFocus.value = false
@@ -91,6 +96,7 @@ onMounted(load)
     <h2 style="margin-top:0;font-size:20px">数字化项目</h2>
     <div style="color:#6b7280;font-size:14px;margin-bottom:16px">
       SDCDIGI 项目全部任务 · 共 <b style="color:#1f2329">{{ issues.length }}</b> 条
+      <span style="margin-left:6px">· 需求未就绪 <b style="color:#b45309">{{ notReadyCount }}</b></span>
       <span style="margin-left:6px;color:#9ca3af">（按周查看请用「周计划」）</span>
       <button :disabled="loading" @click="load" style="margin-left:10px;padding:4px 12px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer;font-size:12px">
         {{ loading ? '同步中…' : '刷新' }}
@@ -100,6 +106,9 @@ onMounted(load)
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px 14px">
       <MultiSelect v-model="filterType" :options="typeOptions" placeholder="全部类型" />
       <MultiSelect v-model="filterStatus" :options="statusOptions" placeholder="全部状态" />
+      <label style="font-size:13px;color:#b45309;display:flex;align-items:center;gap:4px;cursor:pointer">
+        <input type="checkbox" v-model="onlyNotReady" />只看需求未就绪
+      </label>
       <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
         <input type="checkbox" v-model="onlyFocus" />只看关注
       </label>

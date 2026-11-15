@@ -509,6 +509,18 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 
 // HomeSummary 首页总览：当前周 KPI + 重点关注任务实时详情。
 func (h *Handler) HomeSummary(c *gin.Context) {
+	// 需求未就绪清单（SDCDIGI，与用户需求分析工作直接相关），与 Sprint 无关，无论有无当前周都返回
+	pendingReqs := []gin.H{}
+	if docs, err := h.st.GetIssuesByProjectAndStatus(context.Background(), "SDCDIGI", "需求未就绪"); err == nil {
+		for _, d := range docs {
+			pendingReqs = append(pendingReqs, gin.H{
+				"key": d.Key, "summary": d.Summary, "status": d.Status,
+				"statusCategory": d.StatusCategory, "assignee": d.Assignee,
+				"duedate": d.Duedate, "epicKey": d.EpicKey,
+			})
+		}
+	}
+
 	sprints, err := h.getSprintsWithFallback()
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
@@ -520,7 +532,7 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 	}
 	cur, ok := reconcile.CurrentSprint(rs, time.Now())
 	if !ok {
-		c.JSON(http.StatusOK, gin.H{"currentSprint": nil, "kpi": nil, "focusTasks": []gin.H{}, "focusCount": 0})
+		c.JSON(http.StatusOK, gin.H{"currentSprint": nil, "kpi": nil, "focusTasks": []gin.H{}, "focusCount": 0, "pendingRequirements": pendingReqs})
 		return
 	}
 
@@ -564,10 +576,11 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"currentSprint": gin.H{"id": cur.ID, "name": cur.Name, "startDate": cur.StartDate, "endDate": cur.EndDate},
-		"kpi":           kpiOut,
-		"focusTasks":    focusTasks,
-		"focusCount":    len(focusTasks),
+		"currentSprint":       gin.H{"id": cur.ID, "name": cur.Name, "startDate": cur.StartDate, "endDate": cur.EndDate},
+		"kpi":                 kpiOut,
+		"focusTasks":          focusTasks,
+		"focusCount":          len(focusTasks),
+		"pendingRequirements": pendingReqs,
 	})
 }
 
