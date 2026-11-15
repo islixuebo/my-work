@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"jira-panel/internal/ai"
 	"jira-panel/internal/config"
 	"jira-panel/internal/jira"
 	"jira-panel/internal/reconcile"
@@ -281,6 +282,133 @@ func (h *Handler) TestConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "displayName": name})
 }
 
+// aiConfigInput 合并提交值与已存配置：空值回退到已存值，base/model 空则填默认。
+func (h *Handler) resolveAIConfig(in store.AIConfig) store.AIConfig {
+	saved, _ := h.st.GetAIConfig(context.Background())
+	var out store.AIConfig
+	if saved != nil {
+		out = *saved
+	}
+	if in.BaseURL != "" {
+		out.BaseURL = in.BaseURL
+	}
+	if in.APIKey != "" {
+		out.APIKey = in.APIKey
+	}
+	if in.Model != "" {
+		out.Model = in.Model
+	}
+	if out.BaseURL == "" {
+		out.BaseURL = "https://api.deepseek.com"
+	}
+	if out.Model == "" {
+		out.Model = "deepseek-chat"
+	}
+	return out
+}
+
+func (h *Handler) GetAIConfig(c *gin.Context) {
+	cfg, err := h.st.GetAIConfig(context.Background())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	base, model := "https://api.deepseek.com", "deepseek-chat"
+	key := ""
+	if cfg != nil {
+		base, model, key = cfg.BaseURL, cfg.Model, cfg.APIKey
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"baseUrl": base, "model": model,
+		"apiKeyMasked": config.MaskPAT(key), "configured": key != "",
+	})
+}
+
+func (h *Handler) PutAIConfig(c *gin.Context) {
+	var body struct {
+		BaseURL string `json:"baseUrl"`
+		APIKey  string `json:"apiKey"`
+		Model   string `json:"model"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	cfg := h.resolveAIConfig(store.AIConfig{BaseURL: body.BaseURL, APIKey: body.APIKey, Model: body.Model})
+	if err := h.st.SaveAIConfig(context.Background(), &cfg); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"ok": true, "baseUrl": cfg.BaseURL, "model": cfg.Model,
+		"apiKeyMasked": config.MaskPAT(cfg.APIKey), "configured": cfg.APIKey != "",
+	})
+}
+
+func (h *Handler) TestAIConfig(c *gin.Context) {
+	var body struct {
+		BaseURL string `json:"baseUrl"`
+		APIKey  string `json:"apiKey"`
+		Model   string `json:"model"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	cfg := h.resolveAIConfig(store.AIConfig{BaseURL: body.BaseURL, APIKey: body.APIKey, Model: body.Model})
+	if cfg.APIKey == "" {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "请先填写 API Key"})
+		return
+	}
+	reply, err := ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model).Test(context.Background())
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "reply": reply})
+}
+
+func (h *Handler) GenerateReport(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	cfg, err := h.st.GetAIConfig(context.Background())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if cfg == nil || cfg.APIKey == "" {
+		c.JSON(http.StatusOK, gin.H{"error": "not_configured", "message": "请先在设置页配置 DeepSeek"})
+		return
+	}
+	base, err := h.st.LatestBaseline(context.Background(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if base == nil {
+		c.JSON(http.StatusOK, gin.H{"error": "no_baseline", "message": "请先生成本周基线"})
+		return
+	}
+	cur, err := h.sprintIssuesCached(id)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	bi := make([]reconcile.Issue, 0, len(base.Issues))
+	for _, d := range base.Issues {
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, SprintID: d.SprintID, Duedate: d.Duedate})
+	}
+	ci := make([]reconcile.Issue, 0, len(cur))
+	for _, i := range cur {
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, StatusCategory: i.StatusCategory, SprintID: i.SprintID, Duedate: i.Duedate})
+	}
+	r := reconcile.Reconcile(bi, ci, time.Now())
+
+	sprintName := base.SprintName
+	report, err := ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model).Complete(context.Background(), ai.BuildReportPrompt(sprintName, r))
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"report": report, "sprintName": sprintName, "model": cfg.Model})
+}
+
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/sprints", h.ListSprints)
 	r.GET("/api/sprints/:id/issues", h.SprintIssues)
@@ -293,4 +421,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/config", h.GetConfig)
 	r.PUT("/api/config", h.PutConfig)
 	r.POST("/api/config/test", h.TestConfig)
+	r.GET("/api/ai/config", h.GetAIConfig)
+	r.PUT("/api/ai/config", h.PutAIConfig)
+	r.POST("/api/ai/config/test", h.TestAIConfig)
+	r.POST("/api/sprints/:id/report", h.GenerateReport)
 }

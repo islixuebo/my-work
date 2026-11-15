@@ -44,6 +44,14 @@ type JiraConfig struct {
 	UpdatedAt     time.Time `bson:"updatedAt"`
 }
 
+// AIConfig 是 DeepSeek 配置（地址/Key/模型），单条记录 _id=deepseek。
+type AIConfig struct {
+	BaseURL   string    `bson:"baseUrl"`
+	APIKey    string    `bson:"apiKey"`
+	Model     string    `bson:"model"`
+	UpdatedAt time.Time `bson:"updatedAt"`
+}
+
 type Store struct {
 	baselines  *mongo.Collection
 	focus      *mongo.Collection
@@ -134,6 +142,25 @@ func (s *Store) GetJiraConfig(ctx context.Context) (*JiraConfig, error) {
 func (s *Store) SaveJiraConfig(ctx context.Context, c *JiraConfig) error {
 	c.UpdatedAt = time.Now()
 	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "jira"},
+		bson.M{"$set": c}, options.Update().SetUpsert(true))
+	return err
+}
+
+func (s *Store) GetAIConfig(ctx context.Context) (*AIConfig, error) {
+	var c AIConfig
+	err := s.jiraConfig.FindOne(ctx, bson.M{"_id": "deepseek"}).Decode(&c)
+	if err == mongo.ErrNoDocuments {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (s *Store) SaveAIConfig(ctx context.Context, c *AIConfig) error {
+	c.UpdatedAt = time.Now()
+	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "deepseek"},
 		bson.M{"$set": c}, options.Update().SetUpsert(true))
 	return err
 }
