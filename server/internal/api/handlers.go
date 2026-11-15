@@ -365,6 +365,26 @@ func (h *Handler) TestAIConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "reply": reply})
 }
 
+// ListAIModels 从上游拉取可用模型列表（下拉选择用）。
+func (h *Handler) ListAIModels(c *gin.Context) {
+	var body struct {
+		BaseURL string `json:"baseUrl"`
+		APIKey  string `json:"apiKey"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	cfg := h.resolveAIConfig(store.AIConfig{BaseURL: body.BaseURL, APIKey: body.APIKey})
+	if cfg.APIKey == "" {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "请先填写 API Key"})
+		return
+	}
+	models, err := ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model).ListModels(context.Background())
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "models": models})
+}
+
 func (h *Handler) GenerateReport(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
 	cfg, err := h.st.GetAIConfig(context.Background())
@@ -424,5 +444,6 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/ai/config", h.GetAIConfig)
 	r.PUT("/api/ai/config", h.PutAIConfig)
 	r.POST("/api/ai/config/test", h.TestAIConfig)
+	r.POST("/api/ai/models", h.ListAIModels)
 	r.POST("/api/sprints/:id/report", h.GenerateReport)
 }

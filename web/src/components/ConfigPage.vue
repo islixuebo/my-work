@@ -18,6 +18,30 @@ const aiConfigured = ref(false)
 const aiMsg = ref('')
 const aiMsgType = ref<'ok' | 'err'>('ok')
 const aiBusy = ref(false)
+const aiModels = ref<string[]>([])
+const modelsLoading = ref(false)
+
+async function loadModels(auto = false) {
+  if (!aiForm.value.apiKey && !aiConfigured.value) {
+    if (!auto) setAiMsg('请先填写 API Key 再获取模型列表', 'err')
+    return
+  }
+  modelsLoading.value = true
+  if (!auto) setAiMsg('', 'ok')
+  try {
+    const r = await apiClient.listAIModels({ baseUrl: aiForm.value.baseUrl, apiKey: aiForm.value.apiKey })
+    if (r.ok && r.models?.length) {
+      aiModels.value = r.models
+      if (!auto) setAiMsg(`已获取 ${r.models.length} 个模型`, 'ok')
+    } else if (!r.ok) {
+      if (!auto) setAiMsg('获取模型失败：' + (r.error || '未知错误'), 'err')
+    }
+  } catch (e: any) {
+    if (!auto) setAiMsg('获取模型失败：' + e.message, 'err')
+  } finally {
+    modelsLoading.value = false
+  }
+}
 
 onMounted(async () => {
   try {
@@ -26,6 +50,7 @@ onMounted(async () => {
     aiForm.value.model = cfg.model
     aiMasked.value = cfg.apiKeyMasked
     aiConfigured.value = cfg.configured
+    if (cfg.configured) loadModels(true) // 已配置时自动拉取官方模型列表
   } catch { /* ignore */ }
 })
 
@@ -164,7 +189,16 @@ async function saveAI() {
       </label>
       <label style="font-size:14px">
         模型
-        <input v-model="aiForm.model" placeholder="deepseek-chat" style="display:block;width:100%;margin-top:6px;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px" />
+        <span style="display:flex;gap:8px;margin-top:6px">
+          <input v-model="aiForm.model" list="ai-model-list" placeholder="deepseek-chat（可下拉选择或手动输入）" style="flex:1;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px" />
+          <button :disabled="modelsLoading" @click="loadModels()" style="padding:8px 14px;border:1px solid #1a73e8;background:#fff;color:#1a73e8;border-radius:6px;cursor:pointer;white-space:nowrap;font-size:13px">
+            {{ modelsLoading ? '获取中…' : '获取模型' }}
+          </button>
+        </span>
+        <datalist id="ai-model-list">
+          <option v-for="m in aiModels" :key="m" :value="m" />
+        </datalist>
+        <span v-if="aiModels.length" style="display:block;margin-top:4px;font-size:12px;color:#9ca3af">官方可用：{{ aiModels.join('、') }}</span>
       </label>
     </div>
 

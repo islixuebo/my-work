@@ -95,6 +95,26 @@ func TestChatErrors(t *testing.T) {
 	})
 }
 
+func TestListModels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer sk-m" {
+			t.Errorf("auth = %s", r.Header.Get("Authorization"))
+		}
+		_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"deepseek-chat"},{"id":"deepseek-reasoner"},{"id":""}]}`)
+	}))
+	defer srv.Close()
+	models, err := New(srv.URL, "sk-m", "").ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if len(models) != 2 || models[0] != "deepseek-chat" || models[1] != "deepseek-reasoner" {
+		t.Errorf("models = %v", models)
+	}
+}
+
 func TestCompleteSendsSystemAndPrompt(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req chatRequest

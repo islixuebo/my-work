@@ -118,6 +118,40 @@ func (c *Client) Test(ctx context.Context) (string, error) {
 	return c.chat(ctx, []Message{{Role: "user", Content: "请只回复 ok"}}, 16)
 }
 
+// ListModels 从上游 GET /v1/models 拉取可用模型 ID 列表（OpenAI 兼容）。
+func (c *Client) ListModels(ctx context.Context) ([]string, error) {
+	url := c.baseURL + "/models"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("deepseek http %d: %s", resp.StatusCode, truncate(string(raw), 300))
+	}
+	var mr struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &mr); err != nil {
+		return nil, fmt.Errorf("解析模型列表失败: %v", err)
+	}
+	ids := make([]string, 0, len(mr.Data))
+	for _, m := range mr.Data {
+		if m.ID != "" {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids, nil
+}
+
 // Complete 传周报 prompt 生成周报正文。
 func (c *Client) Complete(ctx context.Context, prompt string) (string, error) {
 	return c.chat(ctx, []Message{

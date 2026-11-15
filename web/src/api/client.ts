@@ -72,6 +72,14 @@ export const apiClient = {
     })
     return r.json() as Promise<TestAIResult>
   },
+  listAIModels: async (body: { baseUrl?: string; apiKey?: string }) => {
+    const r = await fetch('/api/ai/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return r.json() as Promise<{ ok: boolean; models?: string[]; error?: string }>
+  },
   generateReport: async (sprintId: number) => {
     const r = await fetch(`/api/sprints/${sprintId}/report`, { method: 'POST' })
     const data = await r.json()
