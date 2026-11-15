@@ -3,37 +3,37 @@ package reconcile
 import "time"
 
 type Issue struct {
-	Key            string
-	Summary        string
-	StatusCategory string
-	Duedate        string
-	SprintID       int
+	Key            string `json:"key"`
+	Summary        string `json:"summary"`
+	StatusCategory string `json:"statusCategory"`
+	Duedate        string `json:"duedate"`
+	SprintID       int    `json:"sprintId"`
 }
 
 type MovedIssue struct {
 	Issue
-	FromSprint int
-	ToSprint   int
+	FromSprint int `json:"fromSprint"`
+	ToSprint   int `json:"toSprint"`
 }
 
 type KPI struct {
-	Total          int
-	Completed      int
-	Undone         int
-	Overdue        int
-	Moved          int
-	Added          int
-	CompletionRate *float64
+	Total          int      `json:"total"`
+	Completed      int      `json:"completed"`
+	Undone         int      `json:"undone"`
+	Overdue        int      `json:"overdue"`
+	Moved          int      `json:"moved"`
+	Added          int      `json:"added"`
+	CompletionRate *float64 `json:"completionRate"`
 }
 
 type Result struct {
-	Completed []Issue
-	Undone    []Issue
-	Moved     []MovedIssue
-	Added     []Issue
-	Removed   []Issue
-	Overdue   []Issue
-	KPI       KPI
+	Completed []Issue      `json:"completed"`
+	Undone    []Issue      `json:"undone"`
+	Moved     []MovedIssue `json:"moved"`
+	Added     []Issue      `json:"added"`
+	Removed   []Issue      `json:"removed"`
+	Overdue   []Issue      `json:"overdue"`
+	KPI       KPI          `json:"kpi"`
 }
 
 func Reconcile(baseline, current []Issue, today time.Time) Result {
@@ -49,6 +49,13 @@ func Reconcile(baseline, current []Issue, today time.Time) Result {
 		cMap[i.Key] = i
 	}
 	var r Result
+	// 初始化为空切片，JSON 序列化返回 [] 而非 null，避免前端展开崩溃。
+	r.Completed = []Issue{}
+	r.Undone = []Issue{}
+	r.Moved = []MovedIssue{}
+	r.Added = []Issue{}
+	r.Removed = []Issue{}
+	r.Overdue = []Issue{}
 	for _, bi := range baseline {
 		ci, ok := cMap[bi.Key]
 		if !ok {
