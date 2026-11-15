@@ -57,6 +57,21 @@ const epicGroups = computed(() => {
     .sort((a, b) => b.items.length - a.items.length)
 })
 
+// 顶部 KPI：总数/已完成/未完结/逾期/完成率，逾期按交付日（缺失回退截止日）
+const today = new Date().toISOString().slice(0, 10)
+const kpi = computed(() => {
+  const all = issues.value
+  const done = all.filter(i => i.statusCategory === 'done').length
+  const overdue = all.filter(i => {
+    const d = i.deliveryDate || i.duedate
+    return i.statusCategory !== 'done' && d && d < today
+  }).length
+  return { total: all.length, done, undone: all.length - done, overdue, rate: all.length ? done / all.length : null }
+})
+function pct(r: number | null) {
+  return r == null ? '-' : (r * 100).toFixed(0) + '%'
+}
+
 const hasFilter = computed(() => onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || filterSystem.value.length > 0 || onlyFocus.value || searchText.value)
 function clearFilters() {
   onlyUndone.value = true
@@ -116,6 +131,23 @@ const columns = [
 <template>
   <div style="padding:20px 24px">
     <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:16px">
+      <div
+        v-for="(v, k) in [
+          { label:'需求总数', val: kpi.total, red:false },
+          { label:'已完成', val: kpi.done, red:false },
+          { label:'未完结', val: kpi.undone, red:false },
+          { label:'逾期', val: kpi.overdue, red:kpi.overdue>0 },
+          { label:'完成率', val: pct(kpi.rate), red:false }
+        ]"
+        :key="k"
+        :style="{background: v.red ? '#fff0f0' : '#fff', border:'1px solid ' + (v.red ? '#fecaca' : '#e5e6eb'), borderRadius:10, padding:'14px 16px'}"
+      >
+        <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
+        <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.red ? '#b91c1c' : '#1f2329'}">{{ v.val }}</div>
+      </div>
+    </div>
 
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
       <h2 style="margin:0;font-size:20px">数字化需求</h2>

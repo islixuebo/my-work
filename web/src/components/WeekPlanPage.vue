@@ -2,6 +2,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { apiClient } from '../api/client'
 import type { Sprint, Issue, MovedIssue, ReconcileResult, JiraConfig } from '../types'
+import EditIssueDialog from './EditIssueDialog.vue'
 
 const props = defineProps<{ config: JiraConfig | null }>()
 
@@ -167,6 +168,7 @@ const focusColumns = [
   { k: 'summary', t: '标题', w: 0 },
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'focus', t: '关注', w: 56 },
+  { k: 'edit', t: '编辑', w: 56 },
 ]
 const groupColumns = [
   { k: 'key', t: 'Key', w: 110 },
@@ -174,7 +176,25 @@ const groupColumns = [
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'moved', t: '移动', w: 120 },
   { k: 'focus', t: '关注', w: 56 },
+  { k: 'edit', t: '编辑', w: 56 },
 ]
+
+// 编辑任务（MovedIssue 缺状态字段时用空值，弹窗只提交有变化的字段）
+const editing = ref<Issue | null>(null)
+function openEdit(it: Issue | MovedIssue) {
+  const i = it as Issue
+  editing.value = {
+    key: i.key, project: i.project || '', summary: i.summary, type: i.type || '',
+    status: i.status || '', statusCategory: i.statusCategory || '', priority: i.priority || '',
+    assignee: i.assignee || '', duedate: i.duedate || '',
+    epicKey: i.epicKey || '', sprintId: i.sprintId || 0, system: i.system || ''
+  }
+}
+async function onEdited(updated: Issue | null) {
+  editing.value = null
+  if (!updated) return
+  await load() // 核对结果是基线与快照的差异视图，编辑后整体重算
+}
 </script>
 
 <template>
@@ -249,6 +269,7 @@ const groupColumns = [
             <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
             <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center"><button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button></td>
+            <td style="padding:8px 10px;text-align:center"><button @click="openEdit(it)" title="编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button></td>
           </tr>
         </tbody>
       </table>
@@ -277,9 +298,14 @@ const groupColumns = [
                 {{ focusSet.has(keyOf(it)) ? '★' : '☆' }}
               </button>
             </td>
+            <td style="padding:8px 10px;text-align:center">
+              <button @click="openEdit(it)" title="编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
+            </td>
           </tr>
         </tbody>
       </table>
     </section>
+
+    <EditIssueDialog :issue="editing" @closed="onEdited" />
   </div>
 </template>
