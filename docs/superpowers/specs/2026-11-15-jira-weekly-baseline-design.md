@@ -114,6 +114,20 @@
 - 索引：`{ sprintId: 1, capturedAt: -1 }`，便于取「某 Sprint 最新基线」。
 - Sprint 元数据（名称/起止/状态）无需持久化，走后端内存缓存即可。
 
+另设 `focus_tasks` 集合（单用户「重点关注」标记，与基线解耦，跨周持续有效）：
+
+```json
+{
+  "_id": "ObjectId",
+  "key": "SDCDIGI-1023",
+  "note": "阻塞项，需每周跟进",
+  "createdAt": "2026-11-16T09:00:00+08:00"
+}
+```
+
+- 索引：`{ key: 1 }`（唯一），便于快速判断某 issue 是否被标记重点关注。
+- 标记只存 issue key，不绑定具体 Sprint，因此任务被移到别的周后仍保持「重点关注」。
+
 ---
 
 ## 6. Go 后端
@@ -129,11 +143,16 @@
 ### 6.2 REST API
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/sprints` | 列出 SDCDIGI 周 Sprint（内存缓存） |
+| GET | `/api/sprints` | 列出 SDCDIGI 周 Sprint（内存缓存）；每项带 `isCurrent` 标记 |
 | GET | `/api/sprints/:id/issues` | 当前态 issue 列表（实时 + 5min 缓存） |
 | POST | `/api/sprints/:id/baseline` | 生成基线快照（写入 MongoDB） |
 | GET | `/api/sprints/:id/baseline` | 取该 Sprint 最新基线 |
 | GET | `/api/sprints/:id/reconcile` | 基线 vs 当前态核对，返回分组结果 |
+| GET | `/api/focus` | 列出当前用户标记「重点关注」的 issue key 集合 |
+| POST | `/api/focus/:key` | 标记某 issue 为「重点关注」（可带可选 `note`） |
+| DELETE | `/api/focus/:key` | 取消「重点关注」标记 |
+
+**当前周 Sprint 判定（`isCurrent`）**：对 `GET /api/sprints` 的每一项计算——优先取 `startDate <= 今天 <= endDate` 的 Sprint；若今天落在 Sprint 间隙，则取「今天之后最近开始的 future Sprint」；再无则取「最近结束的 closed Sprint」。前端据此默认选中该 Sprint。
 
 ### 6.3 核对算法（reconcile）
 输入：基线 issue 集合 `B`（按 key 建索引，记录当时 sprintId/status）、当前态 issue 集合 `C`（按 key 建索引，含当前 sprintId/status）。
@@ -146,8 +165,16 @@
 - `moved`：`key ∈ B` 且 `key ∈ C` 且 `C[key].sprintId != B[key].sprintId`（被移到别的周）→ 返回 `原 sprintId → 现 sprintId`。
 - `added`：`key ∈ C` 且 `key ∉ B`（周中新增）。
 - `removed`：`key ∈ B` 且 `key ∉ C`（基线有、当前消失；JIRA 一般不删 issue，多为极端情况，列出即可）。
+- `overdue`（逾期，基于**当前态** `C` 实时计算，不限于基线）：`key ∈ C` 且 `duedate < 今天` 且 statusCategory 非 `done`。
 
-同时输出 KPI：`planCount=len(B)`、`completedCount`、`undoneCount`、`movedCount`、`addedCount`、`completionRate=completedCount/planCount`。
+同时输出 KPI：
+- `total` = 计划总数 = `len(B)`（基线 issue 数）
+- `completedCount` = 完成数
+- `undoneCount` = 未完成数
+- `overdueCount` = 逾期数（来自 `overdue` 分组）
+- `movedCount` = 移走数
+- `addedCount` = 新增数
+- `completionRate` = `completedCount / total`（无基线时为 `null`）
 
 ---
 
@@ -160,12 +187,13 @@
 
 ### 7.2 页面与组件
 - `WeekPlanPage`（主页面）：
-  - **Sprint 选择器**：下拉 `GET /api/sprints`（显示 `WK26-47` 等 + 起止日期 + 状态）。
-  - **KPI 卡片行**：计划数 / 已完成 / 未完成 / 完成率 / 移走数 / 新增数。
+  - **Sprint 选择器**：下拉 `GET /api/sprints`（显示 `WK26-47` 等 + 起止日期 + 状态）；**默认选中 `isCurrent=true` 的当前周 Sprint**（§6.2 判定逻辑）。
+  - **KPI 卡片行**：计划总数 / 完成数 / 未完成数 / 逾期数 / 移走数 / 新增数 / 完成率（逾期数红色高亮，完成率进度条）。
   - **「生成本周基线」按钮**：无基线时高亮提示「请先生成基线」。
-  - **核对结果区**：四组列表 `已完成` / `未完成` / `移走(原周→现周)` / `新增`；每条 issue 的 key 渲染为可点击链接 `<base_url>/browse/<key>`（base_url 取自配置或前端常量 `https://idv-jira.tcl.com`）。
+  - **核对结果区**：分组列表 `已完成` / `未完成` / `移走(原周→现周)` / `新增` / `逾期`；每条 issue 的 key 渲染为可点击链接 `<base_url>/browse/<key>`（base_url 取自配置或前端常量 `https://idv-jira.tcl.com`）。
   - **计划清单**：按 Epic（`epicKey`）或状态分组，显示截止日、优先级；同样 key 可点击跳 JIRA。
-- 交互流程：选 Sprint →（首次）点「生成基线」→ 自动 `reconcile` 展示对比 → 之后随时刷新 `reconcile` 看漂移。
+  - **重点关注标记**：每条 issue 行带「★ 重点关注」开关（调用 `POST/DELETE /api/focus/:key`）；被标记的 issue 在列表中显示 ★ 标识并默认置顶/独立「重点关注」区块；`GET /api/focus` 拉取当前标记集合用于初始化高亮。标记跨周持续，任务被移走后仍保留。
+- 交互流程：进入页面默认加载当前周 →（首次）点「生成基线」→ 自动 `reconcile` 展示对比 → 随时刷新看漂移 → 对重点风险任务点 ★ 标记持续跟进。
 
 ---
 
@@ -215,8 +243,9 @@ my-amin/
 ---
 
 ## 10. 验收标准
-1. 面板能列出 SDCDIGI 全部周 Sprint，并可选择（如 `WK26-47`）。
+1. 面板能列出 SDCDIGI 全部周 Sprint，并可选择（如 `WK26-47`）；**进入页面默认选中当前周 Sprint**（`isCurrent`）。
 2. 点「生成基线」后，MongoDB `baselines` 出现一条该 Sprint 的快照。
-3. 修改/移动该 Sprint 内若干 issue 后，点「核对」能正确分类：已完成 / 未完成 / 移走（显示原周→现周）/ 新增。
-4. KPI 卡片数字与分组一致；每条 issue key 可点击跳转 JIRA。
-5. Go `net/http` 调 JIRA 验证通过（或已落地回退方案）。
+3. 修改/移动该 Sprint 内若干 issue 后，点「核对」能正确分类：已完成 / 未完成 / 移走（显示原周→现周）/ 新增 / 逾期。
+4. **KPI 卡片**展示：计划总数 / 完成数 / 未完成数 / 逾期数 / 移走数 / 新增数 / 完成率，且与分组一致；每条 issue key 可点击跳转 JIRA。
+5. 对任意 issue 点「★ 重点关注」后，`focus_tasks` 写入该 key；刷新后标记仍在（跨周保留），列表置顶/高亮显示。
+6. Go `net/http` 调 JIRA 验证通过（或已落地回退方案）。
