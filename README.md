@@ -16,6 +16,7 @@
 - **KPI**：计划总数 / 完成数 / 未完成 / 逾期数 / 移走数 / 新增数 / 完成率
 - **重点关注**：给任意任务打 ★，跨周保留、置顶展示
 - **配置管理**：面板内配置 JIRA 地址与 PAT，测试连接，保存即时生效（热更新，无需重启）
+- **AI 周报**：配置 DeepSeek（地址/Key/模型）后可一键把核对结果生成「本周进展 / 风险与问题 / 下周计划」三段式中文周报，可复制
 
 ## 本地运行
 
@@ -63,17 +64,22 @@ npm run dev                  # 默认 http://localhost:5173，/api 代理到 :80
 | GET/POST | `/api/focus` , `/api/focus/:key` | 重点关注 |
 | GET/PUT | `/api/config` | 读取/更新 JIRA 配置（PAT 脱敏） |
 | POST | `/api/config/test` | 测试 JIRA 连接 |
+| GET/PUT | `/api/ai/config` | 读取/更新 DeepSeek 配置（Key 脱敏） |
+| POST | `/api/ai/config/test` | 测试 DeepSeek 连接 |
+| POST | `/api/sprints/:id/report` | 基于核对结果生成 AI 周报 |
 
 ## 数据模型（MongoDB `jira_panel`）
 
 - `baselines`：基线快照（含每 issue 的 `statusCategory`）
 - `focus_tasks`：重点关注标记（`{key, note, createdAt}`）
-- `app_config`：JIRA 配置（单条 `_id=jira`，PAT 明文仅存本地库）
+- `app_config`：JIRA 配置（`_id=jira`，PAT 明文仅存本地库）+ DeepSeek 配置（`_id=deepseek`，API Key 明文仅存本地库）
 
 ## 验证状态
 
 - ✅ Go 后端 `go build ./...`、`go test ./...` 通过
 - ✅ 真实 JIRA 联调：Sprint 列表、当前周判定、29 条 issue 字段映射（sprintId/epic/due/statusCategory）正常
+- ✅ DeepSeek 客户端单测：`httptest` 覆盖连通成功/401/API error/空 choices/错误 JSON、prompt 三段式与脱敏断言
 - ✅ 前端 `vue-tsc` 类型检查 + `vite build` 通过
 - ⚠️ MongoDB 持久化链路端到端未在本环境验证（本环境 Docker daemon 需 sudo 密码、无本地 mongod）；代码为标准 mongo-driver CRUD
+- ⚠️ DeepSeek 真实连通/周报生成需你在「设置」页填入 Key 后验证（本环境无你的 Key，不假设）
 - ℹ️ Go 直连 JIRA 实测 200（无 curl 场景的 403 问题）
