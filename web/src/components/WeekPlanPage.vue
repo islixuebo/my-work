@@ -18,6 +18,35 @@ const reportBusy = ref(false)
 const reportMsg = ref('')
 const reportModel = ref('')
 
+// 数字化项目视图：当前周全部任务 + 过滤器
+const issues = ref<Issue[]>([])
+const filterType = ref('')
+const filterStatus = ref('')
+const onlyFocus = ref(false)
+const searchText = ref('')
+
+const typeOptions = computed(() => [...new Set(issues.value.map(i => i.type))].filter(Boolean).sort())
+const statusOptions = computed(() => [...new Set(issues.value.map(i => i.status))].filter(Boolean).sort())
+
+const filteredIssues = computed(() => issues.value.filter(i =>
+  (!filterType.value || i.type === filterType.value) &&
+  (!filterStatus.value || i.status === filterStatus.value) &&
+  (!onlyFocus.value || focusSet.value.has(i.key)) &&
+  (!searchText.value || i.summary.toLowerCase().includes(searchText.value.toLowerCase()) || i.key.toLowerCase().includes(searchText.value.toLowerCase()))
+))
+
+const epicGroups = computed(() => {
+  const m = new Map<string, Issue[]>()
+  for (const i of filteredIssues.value) {
+    const epic = i.epicKey || '未关联数字化项目'
+    if (!m.has(epic)) m.set(epic, [])
+    m.get(epic)!.push(i)
+  }
+  return [...m.entries()]
+    .map(([epic, items]) => ({ epic, items }))
+    .sort((a, b) => b.items.length - a.items.length)
+})
+
 const currentSprint = computed(() => sprints.value.find(s => s.isCurrent) || sprints.value[0])
 const browseBase = computed(() => props.config?.browseUrl)
 
@@ -41,6 +70,7 @@ async function load() {
   report.value = ''
   reportMsg.value = ''
   try {
+    try { await apiClient.syncIssues() } catch { /* 同步失败降级用快照 */ }
     const b = await apiClient.getBaseline(selectedId.value)
     hasBaseline.value = !!b
     const r = await apiClient.reconcile(selectedId.value)
@@ -50,6 +80,9 @@ async function load() {
     } else {
       result.value = r
     }
+    try {
+      issues.value = await apiClient.getIssues(selectedId.value)
+    } catch { /* issues 拉取失败不阻塞核对展示 */ }
   } catch (e: any) {
     error.value = e.message
   } finally {

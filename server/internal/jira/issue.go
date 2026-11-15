@@ -97,10 +97,31 @@ func sprintIDOf(raw json.RawMessage) int {
 }
 
 func (c *Client) SprintIssues(sprintID int) ([]Issue, error) {
+	return c.searchJQL(fmt.Sprintf("project = SDCDIGI AND sprint = %d ORDER BY key ASC", sprintID))
+}
+
+// SearchIssues 按任意 JQL 查询（增量同步等场景）。
+func (c *Client) SearchIssues(jql string) ([]Issue, error) {
+	return c.searchJQL(jql)
+}
+
+// IssuesByKeys 按 key 批量查询（关注任务详情用），JQL 引号包裹防特殊字符。
+func (c *Client) IssuesByKeys(keys []string) ([]Issue, error) {
+	if len(keys) == 0 {
+		return []Issue{}, nil
+	}
+	quoted := make([]string, len(keys))
+	for i, k := range keys {
+		quoted[i] = `"` + k + `"`
+	}
+	return c.searchJQL("key in (" + strings.Join(quoted, ",") + ") ORDER BY key ASC")
+}
+
+// searchJQL 带分页的 JQL 查询（SprintIssues/IssuesByKeys 共用）。
+func (c *Client) searchJQL(jql string) ([]Issue, error) {
 	var out []Issue
 	start := 0
 	for {
-		jql := fmt.Sprintf("project = SDCDIGI AND sprint = %d ORDER BY key ASC", sprintID)
 		q := url.Values{}
 		q.Set("jql", jql)
 		q.Set("startAt", fmt.Sprint(start))

@@ -52,10 +52,16 @@ type AIConfig struct {
 	UpdatedAt time.Time `bson:"updatedAt"`
 }
 
+// SyncState 是任务增量同步水位，单条记录 _id=issue_sync。
+type SyncState struct {
+	LastSyncedAt time.Time `bson:"lastSyncedAt"`
+}
+
 type Store struct {
 	baselines  *mongo.Collection
 	focus      *mongo.Collection
 	jiraConfig *mongo.Collection
+	issueCache *mongo.Collection
 }
 
 func New(uri string) (*Store, error) {
@@ -72,6 +78,7 @@ func New(uri string) (*Store, error) {
 		baselines:  db.Collection("baselines"),
 		focus:      db.Collection("focus_tasks"),
 		jiraConfig: db.Collection("app_config"),
+		issueCache: db.Collection("issue_cache"),
 	}
 	_, _ = s.baselines.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{"sprintId", 1}, {"capturedAt", -1}},
@@ -165,4 +172,52 @@ func (s *Store) SaveAIConfig(ctx context.Context, c *AIConfig) error {
 	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "deepseek"},
 		bson.M{"$set": c}, options.Update().SetUpsert(true))
 	return err
+}
+
+// GetSyncState 返回上次增量同步时间（零值=从未同步，需要全量）。
+func (s *Store) GetSyncState(ctx context.Context) (time.Time, error) {
+	var st SyncState
+	err := s.jiraConfig.FindOne(ctx, bson.M{"_id": "issue_sync"}).Decode(&st)
+	if err == mongo.ErrNoDocuments {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return st.LastSyncedAt, nil
+}
+
+func (s *Store) SaveSyncState(ctx context.Context, t time.Time) error {
+	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "issue_sync"},
+		bson.M{"$set": SyncState{LastSyncedAt: t}}, options.Update().SetUpsert(true))
+	return err
+}
+
+// UpsertIssues 按 key upsert 任务快照（增量合并；增量集小，逐条即可）。
+func (s *Store) UpsertIssues(ctx context.Context, docs []IssueDoc) error {
+	for _, d := range docs {
+		if _, err := s.issueCache.UpdateOne(ctx, bson.M{"_id": d.Key},
+			bson.M{"$set": d}, options.Update().SetUpsert(true)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// GetIssuesBySprint 返回快照中属于某 Sprint 的全部任务。
+func (s *Store) GetIssuesBySprint(ctx context.Context, sprintID int) ([]IssueDoc, error) {
+	cur, err := s.issueCache.Find(ctx, bson.M{"sprintId": sprintID})
+	if err != nil {
+		return nil, err
+	}
+	var docs []IssueDoc
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	return docs, nil
+}
+
+// CountIssuesBySprint 快照中某 Sprint 的任务数。
+func (s *Store) CountIssuesBySprint(ctx context.Context, sprintID int) (int64, error) {
+	return s.issueCache.CountDocuments(ctx, bson.M{"sprintId": sprintID})
 }

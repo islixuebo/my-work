@@ -2,9 +2,9 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
-	"sync"
 	"time"
 
 	"jira-panel/internal/ai"
@@ -17,41 +17,64 @@ import (
 )
 
 type Handler struct {
-	jc    *jira.Client
-	st    *store.Store
-	mu    sync.Mutex
-	cache map[int]cacheEntry
-}
-
-type cacheEntry struct {
-	issues   []jira.Issue
-	expireAt time.Time
+	jc *jira.Client
+	st *store.Store
 }
 
 func NewHandler(jc *jira.Client, st *store.Store) *Handler {
-	return &Handler{jc: jc, st: st, cache: map[int]cacheEntry{}}
+	return &Handler{jc: jc, st: st}
 }
 
-func (h *Handler) clearCache() {
-	h.mu.Lock()
-	h.cache = map[int]cacheEntry{}
-	h.mu.Unlock()
-}
-
-func (h *Handler) sprintIssuesCached(sprintID int) ([]jira.Issue, error) {
-	h.mu.Lock()
-	if e, ok := h.cache[sprintID]; ok && time.Now().Before(e.expireAt) {
-		h.mu.Unlock()
-		return e.issues, nil
+// syncNow 增量同步任务到本地快照：首次全量，之后只拉 updated >= 上次同步-60s 的变更任务。
+// 回退 60s 防边界漏单，重叠部分 upsert 幂等。
+func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
+	last, err := h.st.GetSyncState(ctx)
+	if err != nil {
+		return 0, false, err
 	}
-	h.mu.Unlock()
-	issues, err := h.jc.SprintIssues(sprintID)
+	var jql string
+	full := last.IsZero()
+	if full {
+		jql = "project = SDCDIGI ORDER BY key ASC"
+	} else {
+		from := last.Add(-60 * time.Second).Format("2006/01/02 15:04")
+		jql = fmt.Sprintf("project = SDCDIGI AND updated >= \"%s\" ORDER BY updated ASC", from)
+	}
+	issues, err := h.jc.SearchIssues(jql)
+	if err != nil {
+		return 0, full, err
+	}
+	docs := make([]store.IssueDoc, 0, len(issues))
+	for _, i := range issues {
+		docs = append(docs, store.IssueDoc{
+			Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status,
+			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee,
+			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID,
+		})
+	}
+	if err := h.st.UpsertIssues(ctx, docs); err != nil {
+		return 0, full, err
+	}
+	if err := h.st.SaveSyncState(ctx, time.Now()); err != nil {
+		return 0, full, err
+	}
+	return len(docs), full, nil
+}
+
+// sprintIssuesFromCache 从快照读取某 Sprint 的任务（转 jira.Issue 保持响应结构不变）。
+func (h *Handler) sprintIssuesFromCache(sprintID int) ([]jira.Issue, error) {
+	docs, err := h.st.GetIssuesBySprint(context.Background(), sprintID)
 	if err != nil {
 		return nil, err
 	}
-	h.mu.Lock()
-	h.cache[sprintID] = cacheEntry{issues: issues, expireAt: time.Now().Add(5 * time.Minute)}
-	h.mu.Unlock()
+	issues := make([]jira.Issue, 0, len(docs))
+	for _, d := range docs {
+		issues = append(issues, jira.Issue{
+			Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status,
+			StatusCategory: d.StatusCategory, Priority: d.Priority, Assignee: d.Assignee,
+			Duedate: d.Duedate, EpicKey: d.EpicKey, SprintID: d.SprintID,
+		})
+	}
 	return issues, nil
 }
 
@@ -79,19 +102,38 @@ func (h *Handler) ListSprints(c *gin.Context) {
 
 func (h *Handler) SprintIssues(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	issues, err := h.sprintIssuesCached(id)
+	issues, err := h.sprintIssuesFromCache(id)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, issues)
 }
 
-func (h *Handler) CreateBaseline(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("id"))
-	issues, err := h.jc.SprintIssues(id)
+// Sync 手动触发增量同步（前端 load 前调用）。
+func (h *Handler) Sync(c *gin.Context) {
+	n, full, err := h.syncNow(context.Background())
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "updated": n, "full": full, "syncedAt": time.Now()})
+}
+
+func (h *Handler) CreateBaseline(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	// 生成基线前强制增量同步，保证快照尽量新
+	if _, _, err := h.syncNow(context.Background()); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	issues, err := h.sprintIssuesFromCache(id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if len(issues) == 0 {
+		c.JSON(http.StatusOK, gin.H{"error": "empty_sprint", "message": "快照中该 Sprint 无任务，请稍后重试"})
 		return
 	}
 	sprints, err := h.jc.ListSprints()
@@ -149,9 +191,9 @@ func (h *Handler) Reconcile(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"error": "no_baseline", "message": "请先生成本周基线"})
 		return
 	}
-	cur, err := h.sprintIssuesCached(id)
+	cur, err := h.sprintIssuesFromCache(id)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
@@ -200,7 +242,6 @@ func (h *Handler) RemoveFocus(c *gin.Context) {
 
 func (h *Handler) applyConfig(cfg *store.JiraConfig) {
 	h.jc.SetCredentials(cfg.BaseURL, cfg.PAT)
-	h.clearCache()
 }
 
 func (h *Handler) GetConfig(c *gin.Context) {
@@ -405,9 +446,9 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"error": "no_baseline", "message": "请先生成本周基线"})
 		return
 	}
-	cur, err := h.sprintIssuesCached(id)
+	cur, err := h.sprintIssuesFromCache(id)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
@@ -429,7 +470,73 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"report": report, "sprintName": sprintName, "model": cfg.Model})
 }
 
+// HomeSummary 首页总览：当前周 KPI + 重点关注任务实时详情。
+func (h *Handler) HomeSummary(c *gin.Context) {
+	sprints, err := h.jc.ListSprints()
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	rs := make([]reconcile.Sprint, 0, len(sprints))
+	for _, s := range sprints {
+		rs = append(rs, reconcile.Sprint{ID: s.ID, Name: s.Name, State: s.State, StartDate: s.StartDate, EndDate: s.EndDate})
+	}
+	cur, ok := reconcile.CurrentSprint(rs, time.Now())
+	if !ok {
+		c.JSON(http.StatusOK, gin.H{"currentSprint": nil, "kpi": nil, "focusTasks": []gin.H{}, "focusCount": 0})
+		return
+	}
+
+	// 本周 KPI：有基线才计算
+	var kpiOut any
+	if base, _ := h.st.LatestBaseline(context.Background(), cur.ID); base != nil {
+		if curIssues, err := h.sprintIssuesFromCache(cur.ID); err == nil {
+			bi := make([]reconcile.Issue, 0, len(base.Issues))
+			for _, d := range base.Issues {
+				bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, SprintID: d.SprintID, Duedate: d.Duedate})
+			}
+			ci := make([]reconcile.Issue, 0, len(curIssues))
+			for _, i := range curIssues {
+				ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, StatusCategory: i.StatusCategory, SprintID: i.SprintID, Duedate: i.Duedate})
+			}
+			r := reconcile.Reconcile(bi, ci, time.Now())
+			kpiOut = r.KPI
+		}
+	}
+
+	// 重点关注任务实时详情（JQL 批量查；失败降级为空列表）
+	focusTasks := []gin.H{}
+	if keys, _ := h.st.FocusKeys(context.Background()); len(keys) > 0 {
+		if issues, err := h.jc.IssuesByKeys(keys); err == nil {
+			ty, tm, td := time.Now().Date()
+			today := time.Date(ty, tm, td, 0, 0, 0, 0, time.UTC)
+			for _, i := range issues {
+				overdue := false
+				if i.Duedate != "" && len(i.Duedate) >= 10 && i.StatusCategory != "done" {
+					if d, e := time.Parse("2006-01-02", i.Duedate[:10]); e == nil {
+						overdue = d.Before(today)
+					}
+				}
+				focusTasks = append(focusTasks, gin.H{
+					"key": i.Key, "summary": i.Summary, "status": i.Status,
+					"statusCategory": i.StatusCategory, "duedate": i.Duedate,
+					"overdue": overdue, "sprintId": i.SprintID,
+				})
+			}
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"currentSprint": gin.H{"id": cur.ID, "name": cur.Name, "startDate": cur.StartDate, "endDate": cur.EndDate},
+		"kpi":           kpiOut,
+		"focusTasks":    focusTasks,
+		"focusCount":    len(focusTasks),
+	})
+}
+
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
+	r.POST("/api/sync", h.Sync)
+	r.GET("/api/home/summary", h.HomeSummary)
 	r.GET("/api/sprints", h.ListSprints)
 	r.GET("/api/sprints/:id/issues", h.SprintIssues)
 	r.POST("/api/sprints/:id/baseline", h.CreateBaseline)

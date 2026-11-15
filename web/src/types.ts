@@ -77,6 +77,33 @@ export interface TestAIResult {
   error?: string
 }
 
+export interface HomeKPI {
+  total: number
+  completed: number
+  undone: number
+  overdue: number
+  moved: number
+  added: number
+  completionRate: number | null
+}
+
+export interface FocusTask {
+  key: string
+  summary: string
+  status: string
+  statusCategory: string
+  duedate: string
+  overdue: boolean
+  sprintId: number
+}
+
+export interface HomeSummary {
+  currentSprint: { id: number; name: string; startDate: string; endDate: string } | null
+  kpi: HomeKPI | null
+  focusTasks: FocusTask[]
+  focusCount: number
+}
+
 export interface ReportResult {
   report?: string
   sprintName?: string

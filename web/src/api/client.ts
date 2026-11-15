@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 
@@ -9,6 +9,12 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const apiClient = {
+  getHomeSummary: () => get<HomeSummary>('/api/home/summary'),
+  syncIssues: async () => {
+    const r = await fetch('/api/sync', { method: 'POST' })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    return r.json() as Promise<{ ok: boolean; updated: number; full: boolean }>
+  },
   getSprints: () => get<Sprint[]>('/api/sprints'),
   getIssues: (id: number) => get<Issue[]>(`/api/sprints/${id}/issues`),
   getBaseline: (id: number) => get<any>(`/api/sprints/${id}/baseline`),
