@@ -224,8 +224,9 @@ type Priority struct {
 }
 
 // AssignableUsers 返回任务可分配的用户（经办人选择用）。
-// JIRA Server 该接口不支持 startAt 分页（每页返回相同结果），改用 username 前端搜索过滤：
-// query 为空返回前 100 个，非空时由 JIRA 服务端模糊过滤。
+// JIRA Server 该接口不支持 startAt 分页（每页返回相同结果），改用 username 服务端过滤。
+// 项目内搜不到时回退 JIRA 全局用户搜索（user/picker，对显示名/中文匹配更友好），
+// 是否可分配由 JIRA 在保存时校验。
 func (c *Client) AssignableUsers(issueKey, query string) ([]AssigneeOption, error) {
 	q := url.Values{}
 	q.Set("issueKey", issueKey)
@@ -238,8 +239,24 @@ func (c *Client) AssignableUsers(issueKey, query string) ([]AssigneeOption, erro
 		return nil, err
 	}
 	var users []AssigneeOption
-	if json.Unmarshal(b, &users) != nil {
-		return nil, err
+	_ = json.Unmarshal(b, &users)
+	if len(users) == 0 && query != "" {
+		pq := url.Values{}
+		pq.Set("query", query)
+		pq.Set("maxResults", "20")
+		if b2, err2 := c.do("/rest/api/2/user/picker", pq); err2 == nil {
+			var pr struct {
+				Users []struct {
+					Name        string `json:"name"`
+					DisplayName string `json:"displayName"`
+				} `json:"users"`
+			}
+			if json.Unmarshal(b2, &pr) == nil {
+				for _, u := range pr.Users {
+					users = append(users, AssigneeOption{Name: u.Name, DisplayName: u.DisplayName})
+				}
+			}
+		}
 	}
 	return users, nil
 }

@@ -54,7 +54,7 @@ watch(() => props.issue, async (i) => {
     else {
       try { priorities.value = prioritiesCache = await apiClient.getJiraPriorities() } catch { /* 降级文本输入 */ }
     }
-    try { assignees.value = await apiClient.getAssignableUsers(i.key) } catch { /* 降级文本输入 */ }
+    try { assignees.value = await apiClient.getAssignableUsers(i.key, i.assignee || '') } catch { /* 降级文本输入 */ }
   }
 })
 
@@ -110,15 +110,26 @@ function close(updated: Issue | null) {
 
 const assigneeFocused = ref(false)
 const assigneeSearching = ref(false)
+async function searchAssigneeNow() {
+  if (!props.issue) return
+  assigneeSearching.value = true
+  try {
+    assignees.value = await apiClient.getAssignableUsers(props.issue.key, form.value.assignee.trim())
+  } catch { /* 保留原列表 */ }
+  assigneeSearching.value = false
+}
 function searchAssignee() {
-  debounce(async () => {
-    if (!props.issue) return
-    assigneeSearching.value = true
-    try {
-      assignees.value = await apiClient.getAssignableUsers(props.issue.key, form.value.assignee.trim())
-    } catch { /* 保留原列表 */ }
-    assigneeSearching.value = false
-  }, 350)
+  const q = form.value.assignee.trim()
+  if (!q) { // 清空输入时收起列表
+    assigneeFocused.value = false
+    return
+  }
+  debounce(searchAssigneeNow, 350)
+}
+function onAssigneeFocus() {
+  if (!form.value.assignee.trim()) return // 空输入不弹无关列表
+  assigneeFocused.value = true
+  searchAssigneeNow()
 }
 function pickAssignee(displayName: string) {
   form.value.assignee = displayName
@@ -193,19 +204,19 @@ function onAssigneeBlur() {
                 v-model="form.assignee"
                 class="inp"
                 placeholder="输入名字搜索，如：李雪波"
-                @input="searchAssignee(); assigneeFocused = true"
-                @focus="assigneeFocused = assignees.length > 0"
+                @input="searchAssignee(); assigneeFocused = !!form.assignee.trim()"
+                @focus="onAssigneeFocus()"
                 @blur="onAssigneeBlur()"
               />
               <span v-if="assigneeSearching" class="searching">搜索中…</span>
-              <div v-if="assigneeFocused && assignees.length" class="sug">
+              <div v-if="assigneeFocused && form.assignee.trim()" class="sug">
                 <div
                   v-for="u in assignees"
                   :key="u.name"
                   class="sugItem"
                   @mousedown.prevent="pickAssignee(u.displayName)"
                 >{{ u.displayName }}<span class="sugName">{{ u.name }}</span></div>
-                <div v-if="!assignees.length && form.assignee.trim()" class="sugItem none">无匹配用户</div>
+                <div v-if="!assignees.length && !assigneeSearching" class="sugItem none">无匹配用户</div>
               </div>
             </div>
             <div class="row">

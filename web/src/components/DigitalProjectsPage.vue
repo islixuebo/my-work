@@ -35,7 +35,32 @@ function matchesRelated(i: Issue): boolean {
   return false
 }
 
+// 顶部 KPI：总数/已完成/未完结/逾期/完成率，逾期按截止日
+const today = new Date().toISOString().slice(0, 10)
+const kpi = computed(() => {
+  const all = issues.value
+  const done = all.filter(i => i.statusCategory === 'done').length
+  const overdue = all.filter(i => i.statusCategory !== 'done' && i.duedate && i.duedate < today).length
+  return { total: all.length, done, undone: all.length - done, overdue, rate: all.length ? done / all.length : null }
+})
+function pct(r: number | null) {
+  return r == null ? '-' : (r * 100).toFixed(0) + '%'
+}
+
+// KPI 卡片点击筛选：再点同卡片取消
+const kpiFilter = ref<'' | 'done' | 'undone' | 'overdue'>('')
+function toggleKpi(key: string) {
+  kpiFilter.value = kpiFilter.value === key ? '' : (key as typeof kpiFilter.value)
+}
+function matchesKpi(i: Issue): boolean {
+  if (!kpiFilter.value) return true
+  if (kpiFilter.value === 'done') return i.statusCategory === 'done'
+  if (kpiFilter.value === 'undone') return i.statusCategory !== 'done'
+  return i.statusCategory !== 'done' && !!i.duedate && i.duedate < today
+}
+
 const filteredIssues = computed(() => issues.value.filter(i =>
+  matchesKpi(i) &&
   (!onlyRelated.value || matchesRelated(i)) &&
   (!filterType.value.length || filterType.value.includes(i.type)) &&
   (!filterStatus.value.length || filterStatus.value.includes(i.status)) &&
@@ -86,6 +111,9 @@ const config = inject<Ref<JiraConfig | null>>('config')
 function quoteList(arr: string[]) { return arr.map(s => `"${s}"`).join(', ') }
 const jqlUrl = computed(() => {
   const parts = ['project = SDCDIGI']
+  if (kpiFilter.value === 'done') parts.push('statusCategory = done')
+  else if (kpiFilter.value === 'undone') parts.push('statusCategory != done')
+  else if (kpiFilter.value === 'overdue') { parts.push('statusCategory != done'); parts.push('duedate < startOfDay()') }
   if (filterType.value.length) parts.push(`issuetype IN (${quoteList(filterType.value)})`)
   if (filterStatus.value.length) parts.push(`status IN (${quoteList(filterStatus.value)})`)
   if (dateRange.startDate) parts.push(`duedate >= "${dateRange.startDate}"`)
@@ -141,6 +169,25 @@ const columns = [
 <template>
   <div style="padding:20px 24px">
     <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:16px">
+      <div
+        v-for="(v, k) in [
+          { label:'任务总数', val: kpi.total, red:false, key:'' },
+          { label:'已完成', val: kpi.done, red:false, key:'done' },
+          { label:'未完结', val: kpi.undone, red:false, key:'undone' },
+          { label:'逾期', val: kpi.overdue, red:kpi.overdue>0, key:'overdue' },
+          { label:'完成率', val: pct(kpi.rate), red:false, key:'' }
+        ]"
+        :key="k"
+        :title="v.key ? '点击筛选，再点取消' : ''"
+        @click="toggleKpi(v.key)"
+        :style="{background: kpiFilter && kpiFilter===v.key ? '#e8f0fe' : (v.red ? '#fff0f0' : '#fff'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#1a73e8' : (v.red ? '#fecaca' : '#e5e6eb')), borderRadius:10, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
+      >
+        <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
+        <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.red ? '#b91c1c' : '#1f2329'}">{{ v.val }}</div>
+      </div>
+    </div>
 
     <h2 style="margin-top:0;font-size:20px">数字化项目</h2>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#6b7280;font-size:14px;margin-bottom:16px">
