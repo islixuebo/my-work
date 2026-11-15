@@ -228,9 +228,9 @@ function movedOf(it: Issue | MovedIssue): string {
       <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #fcd34d;border-radius:8px;overflow:hidden">
         <tbody>
           <tr v-for="it in focusKeys" :key="it.key" style="border-top:1px solid #f0f1f2;font-size:13px;background:#fffbeb">
-            <td style="padding:8px 10px"><a :href="apiClient.browseUrl(it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
-            <td style="padding:8px 10px">{{ it.summary }}</td>
-            <td style="padding:8px 10px">{{ it.duedate || '-' }}</td>
+            <td :title="it.key" style="padding:8px 10px"><a :href="apiClient.browseUrl(it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
+            <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
+            <td :title="it.duedate || '-'" style="padding:8px 10px">{{ it.duedate || '-' }}</td>
             <td style="padding:8px 10px"><button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button></td>
           </tr>
         </tbody>
@@ -252,10 +252,10 @@ function movedOf(it: Issue | MovedIssue): string {
         </thead>
         <tbody>
           <tr v-for="it in grp.items" :key="keyOf(it)" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td style="padding:8px 10px"><a :href="apiClient.browseUrl(keyOf(it), browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ keyOf(it) }}</a></td>
-            <td style="padding:8px 10px">{{ summaryOf(it) }}</td>
-            <td style="padding:8px 10px">{{ dueOf(it) }}</td>
-            <td style="padding:8px 10px"><span v-if="movedOf(it)" style="color:#b45309">{{ movedOf(it) }}</span></td>
+            <td :title="keyOf(it)" style="padding:8px 10px"><a :href="apiClient.browseUrl(keyOf(it), browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ keyOf(it) }}</a></td>
+            <td :title="summaryOf(it)" style="padding:8px 10px">{{ summaryOf(it) }}</td>
+            <td :title="dueOf(it)" style="padding:8px 10px">{{ dueOf(it) }}</td>
+            <td :title="movedOf(it) || ''" style="padding:8px 10px"><span v-if="movedOf(it)" style="color:#b45309">{{ movedOf(it) }}</span></td>
             <td style="padding:8px 10px">
               <button @click="toggleFocus(keyOf(it))" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
                 {{ focusSet.has(keyOf(it)) ? '★' : '☆' }}

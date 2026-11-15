@@ -25,6 +25,7 @@ export const apiClient = {
   getIssues: (id: number) => get<Issue[]>(`/api/sprints/${id}/issues`),
   getRequirements: () => get<Issue[]>('/api/requirements'),
   getDigitalProjects: () => get<Issue[]>('/api/digital-projects'),
+  getMyIssues: () => get<{ user: string; issues: Issue[] }>('/api/my-issues'),
   getBaseline: (id: number) => get<any>(`/api/sprints/${id}/baseline`),
   createBaseline: async (id: number) => {
     const r = await fetch(`/api/sprints/${id}/baseline`, { method: 'POST' })

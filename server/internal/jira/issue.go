@@ -20,50 +20,65 @@ func projectOf(key string) string {
 }
 
 type Issue struct {
-	Key            string `json:"key"`
-	Project        string `json:"project"`
-	Summary        string `json:"summary"`
-	Type           string `json:"type"`
-	Status         string `json:"status"`
-	StatusCategory string `json:"statusCategory"`
-	Priority       string `json:"priority"`
-	Assignee       string `json:"assignee"`
-	Reporter       string `json:"reporter"`
-	Duedate        string `json:"duedate"`
-	EpicKey        string `json:"epicKey"`
-	SprintID       int    `json:"sprintId"`
-	System         string `json:"system"`
+	Key            string          `json:"key"`
+	Project        string          `json:"project"`
+	Summary        string          `json:"summary"`
+	Type           string          `json:"type"`
+	Status         string          `json:"status"`
+	StatusCategory string          `json:"statusCategory"`
+	Priority       string          `json:"priority"`
+	Assignee       string          `json:"assignee"`
+	Reporter       string          `json:"reporter"`
+	Duedate        string          `json:"duedate"`
+	EpicKey        string          `json:"epicKey"`
+	SprintID       int             `json:"sprintId"`
+	System         string          `json:"system"`
+	Raw            json.RawMessage `json:"raw,omitempty"` // JIRA 完整 fields 原始 JSON（所有字段）
+}
+
+// RawMap 把完整 fields JSON 转为可写入 Mongo 的 map。
+func (i Issue) RawMap() map[string]any {
+	if len(i.Raw) == 0 {
+		return nil
+	}
+	var m map[string]any
+	if json.Unmarshal(i.Raw, &m) != nil {
+		return nil
+	}
+	return m
 }
 
 type searchResult struct {
 	Issues []struct {
-		Key    string `json:"key"`
-		Fields struct {
-			Summary   string `json:"summary"`
-			Issuetype struct {
-				Name string `json:"name"`
-			} `json:"issuetype"`
-			Status struct {
-				Name           string `json:"name"`
-				StatusCategory struct {
-					Key string `json:"key"`
-				} `json:"statusCategory"`
-			} `json:"status"`
-			Priority struct {
-				Name string `json:"name"`
-			} `json:"priority"`
-			Assignee struct {
-				DisplayName string `json:"displayName"`
-			} `json:"assignee"`
-			Reporter struct {
-				DisplayName string `json:"displayName"`
-			} `json:"reporter"`
-			Duedate string          `json:"duedate"`
-			Epic    json.RawMessage `json:"customfield_10107"`
-			Sprint  json.RawMessage `json:"customfield_10108"`
-			System  json.RawMessage `json:"customfield_10348"`
-			} `json:"fields"`
+		Key    string          `json:"key"`
+		Fields json.RawMessage `json:"fields"`
 	} `json:"issues"`
+}
+
+type issueFields struct {
+	Summary   string `json:"summary"`
+	Issuetype struct {
+		Name string `json:"name"`
+	} `json:"issuetype"`
+	Status struct {
+		Name           string `json:"name"`
+		StatusCategory struct {
+			Key string `json:"key"`
+		} `json:"statusCategory"`
+	} `json:"status"`
+	Priority struct {
+		Name string `json:"name"`
+	} `json:"priority"`
+	Assignee struct {
+		DisplayName string `json:"displayName"`
+	} `json:"assignee"`
+	Reporter struct {
+		DisplayName string `json:"displayName"`
+	} `json:"reporter"`
+	Duedate string          `json:"duedate"`
+	Epic    json.RawMessage `json:"customfield_10107"`
+	Sprint  json.RawMessage `json:"customfield_10108"`
+	System  json.RawMessage `json:"customfield_10348"`
 }
 
 // epicKeyOf 兼容 Epic 字段两种形态：{"key":"..."} 对象 或 字符串。
@@ -157,7 +172,7 @@ func (c *Client) searchJQL(jql string) ([]Issue, error) {
 		q.Set("jql", jql)
 		q.Set("startAt", fmt.Sprint(start))
 		q.Set("maxResults", "100")
-		q.Set("fields", "summary,issuetype,status,priority,assignee,reporter,duedate,customfield_10107,customfield_10108,customfield_10348")
+		q.Set("fields", "*all") // 请求全部字段，大表存原始 JSON
 		b, err := c.do("/rest/api/2/search", q)
 		if err != nil {
 			return nil, err
@@ -167,20 +182,25 @@ func (c *Client) searchJQL(jql string) ([]Issue, error) {
 			return nil, err
 		}
 		for _, it := range sr.Issues {
+			var f issueFields
+			if err := json.Unmarshal(it.Fields, &f); err != nil {
+				continue
+			}
 			out = append(out, Issue{
 				Key:            it.Key,
 				Project:        projectOf(it.Key),
-				Summary:        it.Fields.Summary,
-				Type:           it.Fields.Issuetype.Name,
-				Status:         it.Fields.Status.Name,
-				StatusCategory: it.Fields.Status.StatusCategory.Key,
-				Priority:       it.Fields.Priority.Name,
-				Assignee:       it.Fields.Assignee.DisplayName,
-				Reporter:       it.Fields.Reporter.DisplayName,
-				Duedate:        it.Fields.Duedate,
-				EpicKey:        epicKeyOf(it.Fields.Epic),
-				SprintID:       sprintIDOf(it.Fields.Sprint),
-				System:         systemOf(it.Fields.System),
+				Summary:        f.Summary,
+				Type:           f.Issuetype.Name,
+				Status:         f.Status.Name,
+				StatusCategory: f.Status.StatusCategory.Key,
+				Priority:       f.Priority.Name,
+				Assignee:       f.Assignee.DisplayName,
+				Reporter:       f.Reporter.DisplayName,
+				Duedate:        f.Duedate,
+				EpicKey:        epicKeyOf(f.Epic),
+				SprintID:       sprintIDOf(f.Sprint),
+				System:         systemOf(f.System),
+				Raw:            it.Fields,
 			})
 		}
 		if len(sr.Issues) < 100 {

@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import { apiClient } from '../api/client'
+import type { Issue } from '../types'
+import MultiSelect from './MultiSelect.vue'
+import { useTableSort } from '../composables/useTableSort'
+
+const issues = ref<Issue[]>([])
+const user = ref('')
+const loading = ref(false)
+const error = ref('')
+
+const filterType = ref<string[]>([])
+const filterStatus = ref<string[]>([])
+const onlyUndone = ref(true)
+const onlyFocus = ref(false)
+const searchText = ref('')
+const focusSet = ref<Set<string>>(new Set())
+
+const typeOptions = computed(() => [...new Set(issues.value.map(i => i.type))].filter(Boolean).sort())
+const statusOptions = computed(() => [...new Set(issues.value.map(i => i.status))].filter(Boolean).sort())
+const undoneCount = computed(() => issues.value.filter(i => i.statusCategory !== 'done').length)
+
+const filteredIssues = computed(() => issues.value.filter(i =>
+  (!onlyUndone.value || i.statusCategory !== 'done') &&
+  (!filterType.value.length || filterType.value.includes(i.type)) &&
+  (!filterStatus.value.length || filterStatus.value.includes(i.status)) &&
+  (!onlyFocus.value || focusSet.value.has(i.key)) &&
+  (!searchText.value || i.summary.toLowerCase().includes(searchText.value.toLowerCase()) || i.key.toLowerCase().includes(searchText.value.toLowerCase()))
+))
+
+const { sortBy, icon, sorted: sortedIssues } = useTableSort<Issue>(
+  filteredIssues,
+  (i, k) => k === 'focus' ? (focusSet.value.has(i.key) ? 1 : 0) : (i as any)[k]
+)
+
+// 按项目分组（跨项目取「与我相关」任务）
+const projectGroups = computed(() => {
+  const m = new Map<string, Issue[]>()
+  for (const i of sortedIssues.value) {
+    const p = i.project || '未关联项目'
+    if (!m.has(p)) m.set(p, [])
+    m.get(p)!.push(i)
+  }
+  return [...m.entries()].sort((a, b) => b[1].length - a[1].length)
+})
+
+const projectName: Record<string, string> = { SDCDIGI: '数字化项目', SDCDN: '数字化需求' }
+
+const hasFilter = computed(() => onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || searchText.value)
+function clearFilters() {
+  onlyUndone.value = true
+  filterType.value = []
+  filterStatus.value = []
+  onlyFocus.value = false
+  searchText.value = ''
+}
+
+async function toggleFocus(key: string) {
+  const next = new Set(focusSet.value)
+  const had = next.has(key)
+  if (had) next.delete(key)
+  else next.add(key)
+  focusSet.value = next
+  try {
+    if (had) await apiClient.removeFocus(key)
+    else await apiClient.setFocus(key)
+  } catch (e: any) {
+    const revert = new Set(focusSet.value)
+    if (had) revert.add(key); else revert.delete(key)
+    focusSet.value = revert
+    error.value = '关注标记保存失败：' + e.message
+  }
+}
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    try { await apiClient.syncIssues() } catch { /* 同步失败降级用快照 */ }
+    try { focusSet.value = new Set(await apiClient.listFocus()) } catch { /* ignore */ }
+    const r = await apiClient.getMyIssues()
+    user.value = r.user
+    issues.value = r.issues
+  } catch (e: any) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div style="max-width:1180px;margin:0 auto;padding:24px">
+    <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
+
+    <h2 style="margin-top:0;font-size:20px">我的任务</h2>
+    <div style="color:#6b7280;font-size:14px;margin-bottom:16px">
+      {{ user || '当前用户' }} 相关（经办或报告）· 未完结 <b style="color:#1f2329">{{ undoneCount }}</b> / 全部 {{ issues.length }} 条
+      <button :disabled="loading" @click="load" style="margin-left:10px;padding:4px 12px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer;font-size:12px">
+        {{ loading ? '同步中…' : '刷新' }}
+      </button>
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px 14px">
+      <MultiSelect v-model="filterType" :options="typeOptions" placeholder="全部类型" />
+      <MultiSelect v-model="filterStatus" :options="statusOptions" placeholder="全部状态" />
+      <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
+        <input type="checkbox" v-model="onlyUndone" />只看未完结
+      </label>
+      <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
+        <input type="checkbox" v-model="onlyFocus" />只看关注
+      </label>
+      <input
+        v-model="searchText"
+        placeholder="搜索 Key 或标题…"
+        style="flex:1;min-width:180px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px"
+      />
+      <span v-if="hasFilter" style="font-size:12px;color:#9ca3af;cursor:pointer" @click="clearFilters">清除</span>
+    </div>
+
+    <div v-if="!projectGroups.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
+      {{ loading ? '加载中…' : '当前无匹配任务。' }}
+    </div>
+    <div v-for="[project, items] in projectGroups" :key="project" style="margin-bottom:18px">
+      <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8">{{ projectName[project] || project }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ items.length }} 条</span></h3>
+      <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden">
+        <thead style="background:#fafafa;color:#6b7280;font-size:12px">
+          <tr>
+            <th v-for="col in [{k:'key',t:'Key'},{k:'summary',t:'标题'},{k:'type',t:'类型'},{k:'status',t:'状态'},{k:'epicKey',t:'Epic'},{k:'duedate',t:'截止日'},{k:'focus',t:'关注'}]" :key="col.k"
+              @click="sortBy(col.k)" style="text-align:left;padding:8px 10px;cursor:pointer;user-select:none;white-space:nowrap">
+              {{ col.t }} <span style="color:#b0b6bf;font-size:10px">{{ icon(col.k) }}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="it in items" :key="it.key" style="border-top:1px solid #f0f1f2;font-size:13px">
+            <td :title="it.key" style="padding:8px 10px"><a :href="apiClient.browseUrl(it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
+            <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
+            <td :title="it.type" style="padding:8px 10px">{{ it.type }}</td>
+            <td :title="it.status" style="padding:8px 10px">
+              <span :style="{color: it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ it.status }}</span>
+            </td>
+            <td :title="it.epicKey || '-'" style="padding:8px 10px">{{ it.epicKey || '-' }}</td>
+            <td :title="it.duedate || '-'" style="padding:8px 10px">{{ it.duedate || '-' }}</td>
+            <td style="padding:8px 10px">
+              <button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
+                {{ focusSet.has(it.key) ? '★' : '☆' }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</template>

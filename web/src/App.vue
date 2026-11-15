@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, provide } from 'vue'
 import HomePage from './components/HomePage.vue'
+import MyTasksPage from './components/MyTasksPage.vue'
 import WeekPlanPage from './components/WeekPlanPage.vue'
 import DigitalProjectsPage from './components/DigitalProjectsPage.vue'
 import RequirementsPage from './components/RequirementsPage.vue'
@@ -8,7 +9,7 @@ import ConfigPage from './components/ConfigPage.vue'
 import type { JiraConfig } from './types'
 import { apiClient } from './api/client'
 
-const tab = ref<'home' | 'plan' | 'digital' | 'requirements' | 'config'>('home')
+const tab = ref<'home' | 'my' | 'plan' | 'digital' | 'requirements' | 'config'>('home')
 const pmOpen = ref(true) // 「项目管理」分组展开/收起
 const config = ref<JiraConfig | null>(null)
 
@@ -58,6 +59,10 @@ function menuBtn(active: boolean, indent = false) {
           :style="menuBtn(tab==='home')"
         >首页</button>
         <button
+          @click="tab='my'"
+          :style="menuBtn(tab==='my')"
+        >我的任务</button>
+        <button
           @click="pmOpen = !pmOpen"
           :style="{display:'flex',alignItems:'center',justifyContent:'space-between',width:'100%',textAlign:'left',padding:'10px 14px',border:'none',borderRadius:6,cursor:'pointer',fontSize:14,fontWeight:600,background:'transparent',color:'#374151'}"
         >
@@ -85,6 +90,7 @@ function menuBtn(active: boolean, indent = false) {
       </aside>
       <main style="flex:1;overflow:auto;min-width:0">
         <HomePage v-if="tab==='home'" />
+        <MyTasksPage v-else-if="tab==='my'" />
         <WeekPlanPage v-else-if="tab==='plan'" :config="config" />
         <DigitalProjectsPage v-else-if="tab==='digital'" />
         <RequirementsPage v-else-if="tab==='requirements'" />

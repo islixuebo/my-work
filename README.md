@@ -15,6 +15,7 @@
 ## 功能
 
 - **首页**：当前周 KPI + 「与我相关」清单（按配置聚合）+ 重点关注任务聚合（状态/截止日/逾期标红）
+- **我的任务**：当前用户经办或报告的全部任务（跨项目），按项目分组，默认只看未完结，类型/状态多选过滤 + 搜索 + 关注标记
 - **项目管理 → 周计划**：Sprint 选择（默认当前周，日期显示为 年-月-日（周几））、基线生成、核对分组、KPI、★ 重点关注、AI 周报生成与复制
 - **项目管理 → 数字化项目**：SDCDIGI 全部任务按 Epic 分组，默认只看「与我相关」（配置驱动），类型/状态**多选**过滤 + 全表头排序（按周查看用周计划）
 - **项目管理 → 数字化需求**：SDCDN 全部需求（看板项目，无 Sprint）按 Epic 分组，同样的多选过滤与排序，默认只看未完结
@@ -56,6 +57,7 @@ npm run dev                  # 默认 http://localhost:5173，/api 代理到 :80
 | GET | `/api/sprints` | Sprint 列表（当前周判定，实时 JIRA） |
 | GET | `/api/sprints/:id/issues` | Sprint 任务（读大表） |
 | GET | `/api/digital-projects` | SDCDIGI 全部任务（读大表） |
+| GET | `/api/my-issues` | 我的任务：当前用户经办/报告的全部任务（跨项目，读大表） |
 | GET | `/api/requirements` | SDCDN 全部需求（读大表） |
 | POST/GET | `/api/sprints/:id/baseline` | 生成/读取基线 |
 | GET | `/api/sprints/:id/reconcile` | 核对结果 |

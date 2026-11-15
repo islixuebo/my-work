@@ -23,6 +23,7 @@ type IssueDoc struct {
 	EpicKey        string `bson:"epicKey"`
 	SprintID       int    `bson:"sprintId"`
 	System         string `bson:"system"`
+	Raw            map[string]any `bson:"raw,omitempty"` // JIRA 完整 fields（所有字段）
 }
 
 type Baseline struct {

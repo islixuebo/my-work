@@ -90,24 +90,37 @@ async function load() {
 }
 
 onMounted(load)
+
+const columns = [
+  { k: 'key', t: 'Key', w: 110 },
+  { k: 'summary', t: '标题', w: 0 },
+  { k: 'system', t: '系统', w: 110 },
+  { k: 'type', t: '类型', w: 90 },
+  { k: 'status', t: '状态', w: 130 },
+  { k: 'assignee', t: '负责人', w: 110 },
+  { k: 'duedate', t: '截止日', w: 100 },
+  { k: 'focus', t: '关注', w: 56 },
+]
 </script>
 
 <template>
-  <div style="max-width:1180px;margin:0 auto;padding:24px">
+  <div style="padding:20px 24px">
     <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
 
-    <h2 style="margin-top:0;font-size:20px">数字化需求</h2>
-    <div style="color:#6b7280;font-size:14px;margin-bottom:16px">
-      SDCDN 项目 · 未完结 <b style="color:#1f2329">{{ undoneCount }}</b> / 全部 {{ issues.length }} 条
-      <button :disabled="loading" @click="load" style="margin-left:10px;padding:4px 12px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer;font-size:12px">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+      <h2 style="margin:0;font-size:20px">数字化需求</h2>
+      <span style="color:#6b7280;font-size:13px">
+        SDCDN 项目 · 未完结 <b style="color:#1f2329">{{ undoneCount }}</b> / 全部 {{ issues.length }} 条
+      </span>
+      <button :disabled="loading" @click="load" style="padding:4px 12px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer;font-size:12px">
         {{ loading ? '同步中…' : '刷新' }}
       </button>
     </div>
 
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px 14px">
+      <MultiSelect v-model="filterSystem" :options="systemOptions" placeholder="全部系统" />
       <MultiSelect v-model="filterType" :options="typeOptions" placeholder="全部类型" />
       <MultiSelect v-model="filterStatus" :options="statusOptions" placeholder="全部状态" />
-      <MultiSelect v-model="filterSystem" :options="systemOptions" placeholder="全部系统" />
       <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
         <input type="checkbox" v-model="onlyUndone" />只看未完结
       </label>
@@ -119,7 +132,7 @@ onMounted(load)
         placeholder="搜索 Key 或标题…"
         style="flex:1;min-width:180px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px"
       />
-      <span v-if="hasFilter" style="font-size:12px;color:#9ca3af;cursor:pointer" @click="clearFilters">清除</span>
+      <span v-if="hasFilter" style="font-size:12px;color:#9ca3af;cursor:pointer;white-space:nowrap" @click="clearFilters">清除</span>
     </div>
 
     <div v-if="!epicGroups.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
@@ -127,10 +140,13 @@ onMounted(load)
     </div>
     <div v-for="grp in epicGroups" :key="grp.epic" style="margin-bottom:18px">
       <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8">{{ grp.epic }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ grp.items.length }} 条</span></h3>
-      <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden">
+      <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;table-layout:fixed">
+        <colgroup>
+          <col v-for="col in columns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
+        </colgroup>
         <thead style="background:#fafafa;color:#6b7280;font-size:12px">
           <tr>
-            <th v-for="col in [{k:'key',t:'Key'},{k:'summary',t:'标题'},{k:'type',t:'类型'},{k:'status',t:'状态'},{k:'assignee',t:'负责人'},{k:'duedate',t:'截止日'},{k:'focus',t:'关注'}]" :key="col.k"
+            <th v-for="col in columns" :key="col.k"
               @click="sortBy(col.k)" style="text-align:left;padding:8px 10px;cursor:pointer;user-select:none;white-space:nowrap">
               {{ col.t }} <span style="color:#b0b6bf;font-size:10px">{{ icon(col.k) }}</span>
             </th>
@@ -138,15 +154,16 @@ onMounted(load)
         </thead>
         <tbody>
           <tr v-for="it in grp.items" :key="it.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td style="padding:8px 10px"><a :href="apiClient.browseUrl(it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
-            <td style="padding:8px 10px">{{ it.summary }}</td>
-            <td style="padding:8px 10px">{{ it.type }}</td>
-            <td style="padding:8px 10px">
+            <td :title="it.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
+            <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
+            <td :title="it.system || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.system || '-' }}</td>
+            <td :title="it.type" style="padding:8px 10px;white-space:nowrap">{{ it.type }}</td>
+            <td :title="it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <span :style="{color: it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ it.status }}</span>
             </td>
-            <td style="padding:8px 10px">{{ it.assignee || '-' }}</td>
-            <td style="padding:8px 10px">{{ it.duedate || '-' }}</td>
-            <td style="padding:8px 10px">
+            <td :title="it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.assignee || '-' }}</td>
+            <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
+            <td style="padding:8px 10px;text-align:center">
               <button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
                 {{ focusSet.has(it.key) ? '★' : '☆' }}
               </button>

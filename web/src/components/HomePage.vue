@@ -95,16 +95,16 @@ onMounted(load)
         </thead>
         <tbody>
           <tr v-for="t in summary!.relatedTasks" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td style="padding:8px 10px">
+            <td :title="t.key" style="padding:8px 10px">
               <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
             </td>
-            <td style="padding:8px 10px">{{ t.project }}</td>
-            <td style="padding:8px 10px">{{ t.summary }}</td>
-            <td style="padding:8px 10px">
+            <td :title="t.project" style="padding:8px 10px">{{ t.project }}</td>
+            <td :title="t.summary" style="padding:8px 10px">{{ t.summary }}</td>
+            <td :title="t.status" style="padding:8px 10px">
               <span :style="{color: t.statusCategory==='done' ? '#15803d' : '#374151'}">{{ t.status }}</span>
             </td>
-            <td style="padding:8px 10px">{{ t.assignee || '-' }}</td>
-            <td style="padding:8px 10px">{{ t.duedate || '-' }}</td>
+            <td :title="t.assignee || '-'" style="padding:8px 10px">{{ t.assignee || '-' }}</td>
+            <td :title="t.duedate || '-'" style="padding:8px 10px">{{ t.duedate || '-' }}</td>
           </tr>
         </tbody>
       </table>
@@ -128,17 +128,17 @@ onMounted(load)
         </thead>
         <tbody>
           <tr v-for="t in summary!.focusTasks" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td style="padding:8px 10px">
+            <td :title="t.key" style="padding:8px 10px">
               <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
             </td>
-            <td style="padding:8px 10px">{{ t.summary }}</td>
-            <td style="padding:8px 10px">
+            <td :title="t.summary" style="padding:8px 10px">{{ t.summary }}</td>
+            <td :title="t.status" style="padding:8px 10px">
               <span :style="{color: t.statusCategory==='done' ? '#15803d' : '#374151'}">{{ t.status }}</span>
             </td>
-            <td :style="{padding:'8px 10px', color: t.overdue ? '#b91c1c' : '#374151', fontWeight: t.overdue ? 600 : 400}">
+            <td :title="t.duedate || '-'" :style="{padding:'8px 10px', color: t.overdue ? '#b91c1c' : '#374151', fontWeight: t.overdue ? 600 : 400}">
               {{ t.duedate || '-' }}<span v-if="t.overdue" style="margin-left:4px;font-size:12px">已逾期</span>
             </td>
-            <td style="padding:8px 10px">{{ t.sprintId }}</td>
+            <td :title="String(t.sprintId)" style="padding:8px 10px">{{ t.sprintId }}</td>
             <td style="padding:8px 10px">
               <button @click="removeFocus(t.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px" title="取消关注">★</button>
             </td>

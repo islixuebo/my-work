@@ -56,6 +56,7 @@ func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
 			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+			Raw: i.RawMap(),
 		})
 	}
 	if err := h.st.UpsertIssues(ctx, docs); err != nil {
@@ -190,6 +191,7 @@ func (h *Handler) CreateBaseline(c *gin.Context) {
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
 			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+			Raw: i.RawMap(),
 		})
 	}
 	b := &store.Baseline{

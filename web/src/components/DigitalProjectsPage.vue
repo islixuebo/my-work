@@ -149,13 +149,13 @@ onMounted(load)
         </thead>
         <tbody>
           <tr v-for="it in grp.items" :key="it.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td style="padding:8px 10px"><a :href="apiClient.browseUrl(it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
-            <td style="padding:8px 10px">{{ it.summary }}</td>
-            <td style="padding:8px 10px">{{ it.type }}</td>
-            <td style="padding:8px 10px">
+            <td :title="it.key" style="padding:8px 10px"><a :href="apiClient.browseUrl(it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
+            <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
+            <td :title="it.type" style="padding:8px 10px">{{ it.type }}</td>
+            <td :title="it.status" style="padding:8px 10px">
               <span :style="{color: it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ it.status }}</span>
             </td>
-            <td style="padding:8px 10px">{{ it.duedate || '-' }}</td>
+            <td :title="it.duedate || '-'" style="padding:8px 10px">{{ it.duedate || '-' }}</td>
             <td style="padding:8px 10px">
               <button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
                 {{ focusSet.has(it.key) ? '★' : '☆' }}
