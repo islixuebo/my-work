@@ -4,108 +4,223 @@
 - 状态：当前系统全量功能设计（已实现功能的权威说明）
 - 前身：2026-11-15-jira-weekly-baseline-design.md（周计划基线核对）、2026-11-15-deepseek-ai-weekly-report-design.md（AI 接入）
 
-## 1. 系统定位
+## 0. 系统与全局原则
 
-本地运行的**个人工作台**，面向 JIRA `SDCDIGI` 项目，核心是「周计划基线核对」：周初锁定计划快照，周内随时核出已完成 / 未完成 / 移走 / 新增 / 逾期，辅以重点关注、任务总览、数字化项目视图与 DeepSeek AI 周报。单用户、仅 SDCDIGI、周维度。
+**定位**：本地运行的单用户工作台，面向 JIRA `SDCDIGI` 项目，核心是「周计划基线核对」；周初锁定计划快照，周内随时核出已完成/未完成/移走/新增/逾期，辅以重点关注、任务总览、数字化项目视图与 DeepSeek AI 周报。范围：仅 SDCDIGI、仅周维度。
 
-**全局设计原则：一张任务大表 + 功能引用**
-所有 JIRA 任务统一存于 MongoDB `issue_cache`（每 key 一文档，全字段），其余功能（周列表、核对、基线、首页、数字化项目、重点关注详情）全部直接引用该表，不再各自实时请求 JIRA。数据新鲜度由统一的增量同步保证（见 §4）。
+**全局设计原则 —— 一张任务大表 + 功能引用**：所有 JIRA 任务统一存于 `issue_cache`（每 key 一文档，全字段），其余功能全部直接引用该表，不再各自实时请求 JIRA；数据新鲜度由统一的增量同步保证（见模块一）。
 
-## 2. 技术栈
+**技术栈**：前端 Vue 3.5 + Vite + TypeScript（目标 Vapor Mode，因工具链未稳定暂用 `createApp`）；后端 Go 1.23 + Gin + mongo-driver；MongoDB（podman rootless `jira-mongo`，mongo:9.0，:27017，无认证）；数据源 JIRA Server REST（`/rest/api/2`、`/rest/agile/1.0`，Bearer PAT）；AI DeepSeek（OpenAI 兼容接口）。
 
-- 前端：Vue 3.5 + Vite + TypeScript（目标 Vapor Mode，因官方工具链未稳定暂用 `createApp`，组件兼容 Vapor）
-- 后端：Go 1.23 + Gin + mongo-driver
-- 数据库：MongoDB（podman rootless 容器 `jira-mongo`，mongo:9.0，端口 27017，无认证）
-- 数据源：JIRA Server REST（`/rest/api/2`、`/rest/agile/1.0`，Bearer PAT）
-- AI：DeepSeek（OpenAI 兼容 `/v1/chat/completions`、`/v1/models`）
-
-## 3. 界面与菜单
+**菜单与页面**：
 
 ```
 顶部头部：个人工作台 | 右侧当前 JIRA 地址
-左侧菜单：
-  首页
-  项目管理 ▾          ← 可展开/收起的分组头，不承载页面
-    ├ 周计划           ← 核对页
-    └ 数字化项目        ← Epic 分组视图
-  配置管理
+左侧菜单：首页 / 项目管理 ▾（周计划、数字化项目）/ 配置管理
 ```
 
-| 页面 | 内容 |
-|---|---|
-| **首页** | 当前周信息（年-月-日（周几））；本周 KPI 卡片（计划/完成/未完成/逾期/完成率，无基线时提示去生成）；★ 重点关注任务列表（实时详情来自大表，含状态/截止日/逾期标红/所属 Sprint/取消关注） |
-| **周计划** | Sprint 下拉（原始 ISO 时间格式化为 年-月-日（周几），默认当前周）；生成基线 / 刷新核对 / 生成周报；KPI 卡片；本周进展 AI 周报展示+复制；★ 重点关注；核对分组表（已完成/未完成/移走(原周→现周)/新增/逾期） |
-| **数字化项目** | 当前周全部任务，按 Epic（customfield_10107）分组；过滤栏：任务类型 / 状态 / 只看关注 / Key+标题搜索 + 清除；组内表格含 Key（跳 JIRA）/标题/类型/状态/截止日/★ 关注；无 Epic 归入「未关联数字化项目」 |
-| **配置管理** | JIRA 地址/PAT/浏览链接前缀 + 测试连接；DeepSeek 地址/API Key/模型（datalist 自动拉取官方 `/v1/models` 列表，保留手动输入）+ 测试连接；凭证脱敏、留空保留原值、保存即时生效 |
-
-## 4. 核心机制
-
-### 4.1 任务大表与增量同步（中枢）
-
-- **存储**：`issue_cache` 集合，每任务一文档，`_id=key`，字段含 summary/type/status/statusCategory/priority/assignee/duedate/epicKey/sprintId。
-- **同步入口**：`POST /api/sync`，前端每次页面 load 前自动调用（失败降级用快照）。
-- **首次全量**：同步水位为空时 JQL `project = SDCDIGI ORDER BY key ASC`，全量分页拉取（实测 885 条）逐条 upsert。
-- **后续增量**：JQL `project = SDCDIGI AND updated >= "<上次同步-60s>"`，只拉变更任务 upsert（实测每次 12 条）。回退 60s 防边界漏单，重叠幂等。
-- **水位**：`app_config` 的 `_id=issue_sync`，记录 `lastSyncedAt`；生成基线前强制同步一次。
-- **任务移走**：sprintId 随增量 upsert 更新，任务自动从旧 Sprint 视图消失，无需删除逻辑。
-- **消费方**：周任务列表、核对、基线生成、首页 KPI、重点关注详情全部读 `issue_cache`，不再实时请求 JIRA；Sprint 列表（agile 端点）仍实时获取。
-
-### 4.2 基线核对
-
-- 基线：`POST /api/sprints/:id/baseline` 先强制同步，再从大表取该 Sprint 任务落 `baselines` 快照（存 statusCategory）。
-- 核对：`GET /api/sprints/:id/reconcile` = 基线 vs 大表当前态。
-  - 完成：`statusCategory == "done"`（语言无关）；逾期：due < 今天且未完成
-  - 移走：同一 key 的 sprintId 变化；新增/移除：基线/当前集合差
-  - KPI：总数/完成/未完成/逾期/移走/新增/完成率
-- 返回 JSON 全小写字段（`key/total/completionRate` 等），空分组返回 `[]` 而非 `null`。
-
-### 4.3 AI 周报
-
-- 入口：周计划页「生成周报」（需先有基线且已配 DeepSeek Key）。
-- 数据流：取核对结果 → 组装 prompt（KPI + 各组任务 key/标题/截止日，移走标注 原周→现周，不含凭证）→ DeepSeek `/v1/chat/completions` → 三段式中文周报（本周进展 / 风险与问题 / 下周计划）→ 纯文本展示+复制。
-- baseUrl 标准化：去尾 `/`，无 `/v1` 则补；兼容官方与 OpenAI 格式中转。模型列表从官方 `/v1/models` 拉取供下拉选择。
-- 模型默认值 `deepseek-chat`；实测官方当前可用模型 `deepseek-flash`、`deepseek-v4-pro`（以官方列表为准）。
-
-## 5. 数据模型（MongoDB `jira_panel`）
-
-| 集合 | 内容 |
-|---|---|
-| `issue_cache` | **任务大表**（§4.1），每 key 一文档，全字段 |
-| `baselines` | 基线快照：`{sprintId, sprintName, capturedAt, issueCount, issues[]}` |
-| `focus_tasks` | 重点关注：`{key, note, createdAt}`，key 唯一 |
-| `app_config` | `_id=jira`（JIRA 地址/PAT/浏览前缀）、`_id=deepseek`（地址/Key/模型）、`_id=issue_sync`（同步水位） |
-
-凭证：PAT / API Key 明文仅存本地 MongoDB，所有 API 返回脱敏值（保留前3后3），留空表示保留原值，不入 git。
-
-## 6. REST API（18 个）
-
-| 方法 | 路径 | 说明 |
+| 模块 | 页面 | 一句话 |
 |---|---|---|
-| POST | `/api/sync` | 增量同步任务大表（首次全量） |
-| GET | `/api/home/summary` | 首页总览（当前周 KPI + 关注任务详情） |
-| GET | `/api/sprints` | Sprint 列表（当前周判定） |
-| GET | `/api/sprints/:id/issues` | Sprint 任务（读大表） |
-| POST/GET | `/api/sprints/:id/baseline` | 生成/读取基线 |
-| GET | `/api/sprints/:id/reconcile` | 核对结果 |
-| GET/POST/DELETE | `/api/focus` , `/api/focus/:key` | 重点关注 |
-| GET/PUT/POST | `/api/config` , `/api/config/test` | JIRA 配置（PAT 脱敏/测试） |
-| GET/PUT/POST | `/api/ai/config` , `/api/ai/config/test` | DeepSeek 配置（Key 脱敏/测试） |
-| POST | `/api/ai/models` | 从官方拉取模型列表 |
-| POST | `/api/sprints/:id/report` | 生成 AI 周报 |
+| 一、任务数据 | （无独立页面） | 大表 + 增量同步，所有功能的数据底座 |
+| 二、首页总览 | 首页 | 本周 KPI + 重点关注聚合 |
+| 三、周计划 | 项目管理 → 周计划 | 基线核对 + 重点关注 + AI 周报 |
+| 四、数字化项目 | 项目管理 → 数字化项目 | 按 Epic 分组 + 过滤器 |
+| 五、配置管理 | 配置管理 | JIRA 与 DeepSeek 凭证配置 |
 
-## 7. 错误处理与边界
+---
 
-- MongoDB 不可用时 2s 快速降级（server-selection 超时），不阻塞启动；配置类接口返回 500 不挂起。
-- JIRA 网络：依赖 Windows 企业准入路由；WSL 内到内网 IP 的 TCP 可能不通（DNS 正常、公网正常），表现为接口 502/30s 超时；大表快照功能不受影响。
-- 「完成」统一用 statusCategory；日期比较归一化到 UTC 日历日，避免时区偏移误判。
-- 无基线 / 未配置 Key 时前端给出明确提示，不报错阻塞。
+## 模块一：任务数据（数据底座）
 
-## 8. 验证状态与遗留
+**定位**：把 JIRA 任务收敛到一张本地大表，一次同步、处处引用，避免各功能重复请求 JIRA。
 
-**已验证**：Go build/test（含 reconcile/ai httptest 单测）、前端 vue-tsc+vite build、真实 JIRA 联调（Sprint/当前周/29 issue 字段）、MongoDB 端到端（配置保存/基线 29 条/核对/首页/885 条全量+12 条增量同步）、模型列表真实拉取。
+**界面**：无独立页面；每次前端页面 load 前自动触发同步（失败降级用快照）。
+
+**数据流**：
+1. `POST /api/sync` 触发同步。
+2. 首次（水位为空）：JQL `project = SDCDIGI ORDER BY key ASC` 全量分页拉取（实测 885 条）。
+3. 后续：JQL `project = SDCDIGI AND updated >= "<上次同步-60s>"` 只拉变更任务（实测每次 12 条）。回退 60s 防边界漏单，重叠 upsert 幂等。
+4. 按 key 逐条 upsert 进 `issue_cache`；水位写 `app_config` 的 `_id=issue_sync`；生成基线前强制同步一次。
+5. 任务移走时 sprintId 随 upsert 更新，自动从旧 Sprint 视图消失，无需删除逻辑。
+
+**接口**：`POST /api/sync`（返回 `{ok, updated, full, syncedAt}`）
+
+**数据**：`issue_cache` 集合，`_id=key`，字段 summary/type/status/statusCategory/priority/assignee/duedate/epicKey/sprintId；水位 `app_config:_id=issue_sync`。
+
+**依赖**：JIRA `/rest/api/2/search`（唯一实时数据源）；本模块被模块二/三/四全部依赖。
+
+---
+
+## 模块二：首页总览
+
+**定位**：一屏掌握本周任务数量与重点关注任务的实时状态。
+
+**界面**：
+- 当前周信息：`WK26-47（2026-11-16（周一） ~ 2026-11-20（周五））`，ISO 时间戳统一格式化为「年-月-日（周几）」
+- 本周 KPI 卡片：计划总数 / 完成 / 未完成 / 逾期 / 完成率（无基线时提示去「周计划」生成）
+- ★ 重点关注任务表：Key（跳 JIRA）/标题/状态/截止日（逾期标红）/所属 Sprint/取消关注
+
+**数据流**：`sync` → `GET /api/home/summary` → 后端从大表算当前周 KPI（复用核对算法）+ 按 focus key 批量读大表取关注任务详情（逾期判断：due < 今天且未完成）。
+
+**接口**：`GET /api/home/summary`（返回 `{currentSprint, kpi, focusTasks, focusCount}`）
+
+**数据**：读 `issue_cache`、`focus_tasks`、`baselines`、`app_config:issue_sync`；不写。
+
+**依赖**：模块一（大表）、模块三的核对算法与关注标记。
+
+---
+
+## 模块三：周计划
+
+**定位**：核心业务模块——锁定周初基线，随时核对进展，并一键生成 AI 周报。
+
+### 3.1 Sprint 列表与当前周判定
+
+**界面**：Sprint 下拉（格式化日期），默认选中当前周；列表标注「· 本周」。
+
+**数据流**：`GET /api/sprints` 实时调 JIRA agile 端点 → `CurrentSprint` 判定（区间覆盖今天 → 回退 future → 回退最近 closed；日期归一化到 UTC 日历日避免时区偏移）。
+
+**接口**：`GET /api/sprints`
+
+**数据**：不落库（唯一仍实时的读接口）。
+
+### 3.2 基线管理
+
+**界面**：「生成本周基线」按钮。
+
+**数据流**：先强制增量同步 → 从大表取该 Sprint 任务 → 写 `baselines` 快照（含 statusCategory，语言无关）。
+
+**接口**：`POST /api/sprints/:id/baseline`、`GET /api/sprints/:id/baseline`
+
+**数据**：写/读 `baselines`。
+
+### 3.3 核对与 KPI
+
+**界面**：KPI 卡片（计划/完成/未完成/逾期/移走/新增/完成率）；核对分组表：已完成 / 未完成 / 移走(原周→现周) / 新增 / 逾期，每行可跳 JIRA、打 ★。
+
+**数据流**：`GET /api/sprints/:id/reconcile` = 基线 vs 大表当前态：
+- 完成：`statusCategory == "done"`；逾期：due < 今天且未完成
+- 移走：同 key 的 sprintId 变化；新增/移除：集合差
+- 返回 JSON 全小写字段，空分组返回 `[]` 而非 `null`
+
+**接口**：`GET /api/sprints/:id/reconcile`
+
+**数据**：读 `baselines` + `issue_cache`。
+
+### 3.4 重点关注
+
+**界面**：核对页与首页的 ★ 按钮 / ★ 列表，跨 Sprint 保留。
+
+**接口**：`GET /api/focus`、`POST /api/focus/:key`、`DELETE /api/focus/:key`
+
+**数据**：读写 `focus_tasks`（`{key, note, createdAt}`，key 唯一）；任务详情引用大表。
+
+### 3.5 AI 周报
+
+**界面**：周计划页「生成周报」按钮（需先有基线且已配 Key）→ 三段式中文周报 `<pre>` 展示 + 「复制」按钮。
+
+**数据流**：核对结果 → 组装 prompt（KPI + 各组任务 key/标题/截止日，移走标注 原周→现周，**不含凭证**）→ DeepSeek `/v1/chat/completions` → 本周进展 / 风险与问题 / 下周计划 → 展示复制。
+
+**接口**：`POST /api/sprints/:id/report`（无基线 `no_baseline`、未配 Key `not_configured`）
+
+**数据**：读 `baselines` + `issue_cache` + `app_config:deepseek`；周报文本不落库（YAGNI）。
+
+**依赖**：模块一 + 模块五（DeepSeek 配置）。
+
+---
+
+## 模块四：数字化项目
+
+**定位**：把当前周任务按数字化项目（Epic）聚合，支持多维过滤，快速定位某类任务。
+
+**界面**：
+- 标题：当前周名称 + 「刷新」按钮（先同步再拉数据）
+- 过滤栏：任务类型下拉（自动从数据去重）/ 状态下拉 / 「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」，条件叠加生效
+- 分组列表：按 Epic 分组，每组标题+任务数；组内表格 Key（跳 JIRA）/标题/类型/状态（完成绿色）/截止日/★ 关注；无 Epic 归入「未关联数字化项目」
+
+**数据流**：`sync` → `GET /api/sprints` 取当前周 → `GET /api/sprints/:id/issues`（读大表）→ 前端过滤 + 按 epicKey 分组。
+
+**接口**：复用 `GET /api/sprints`、`GET /api/sprints/:id/issues`、`GET/POST/DELETE /api/focus`
+
+**数据**：读 `issue_cache`、`focus_tasks`。
+
+**依赖**：模块一（大表）、模块三的 Sprint 判定与关注标记。
+
+---
+
+## 模块五：配置管理
+
+**定位**：面板内管理 JIRA 与 DeepSeek 凭证，保存即时生效。
+
+### 5.1 JIRA 配置
+
+**界面**：地址 / PAT（密码框）/ 浏览链接前缀（可选）+「测试连接」「保存」；展示脱敏 PAT，留空表示不修改。
+
+**数据流**：`PUT /api/config` → 写 `app_config:_id=jira` → 调用 `jira.Client.SetCredentials` 热更新并清空旧内存缓存（无需重启）。首次启动从 `~/.codebuddy/config/jira.json` 播种。`GET /api/config` 只返回脱敏值。
+
+**接口**：`GET/PUT /api/config`、`POST /api/config/test`
+
+**数据**：`app_config:_id=jira`（baseUrl/pat/browseBaseUrl）。
+
+### 5.2 DeepSeek 配置
+
+**界面**：地址 / API Key（密码框）/ 模型（datalist 下拉 + 手动输入）+「获取模型」「测试连接」「保存」；展示脱敏 Key。已配置时打开页面自动从官方 `/v1/models` 拉取模型列表（实测 deepseek-flash / deepseek-v4-pro）。
+
+**数据流**：模型列表 `POST /api/ai/models`（用提交或已存凭证调上游 `/v1/models`）；连通测试 `POST /api/ai/config/test`（发一句「请只回复 ok」并展示回复）。baseUrl 自动标准化：去尾 `/`，无 `/v1` 则补，兼容官方与 OpenAI 格式中转。
+
+**接口**：`GET/PUT /api/ai/config`、`POST /api/ai/config/test`、`POST /api/ai/models`
+
+**数据**：`app_config:_id=deepseek`（baseUrl/apiKey/model，默认 `https://api.deepseek.com` / `deepseek-chat`）。
+
+**安全**：PAT / API Key 明文仅存本地 MongoDB，所有 API 返回脱敏值（前3后3），留空保留原值，不入 git。
+
+**依赖**：无（为模块二/三/四/五提供凭证）。
+
+---
+
+## 附录 A：数据模型总表（MongoDB `jira_panel`）
+
+| 集合/记录 | 内容 | 使用模块 |
+|---|---|---|
+| `issue_cache` | 任务大表，每 key 一文档，全字段 | 一/二/三/四 |
+| `baselines` | 基线快照 `{sprintId, sprintName, capturedAt, issueCount, issues[]}` | 二/三 |
+| `focus_tasks` | 重点关注 `{key, note, createdAt}`，key 唯一 | 二/三/四 |
+| `app_config:_id=jira` | JIRA 地址/PAT/浏览前缀 | 五 |
+| `app_config:_id=deepseek` | DeepSeek 地址/Key/模型 | 五 |
+| `app_config:_id=issue_sync` | 增量同步水位 `lastSyncedAt` | 一 |
+
+## 附录 B：REST API 全表（18 个）
+
+| 方法 | 路径 | 模块 | 说明 |
+|---|---|---|---|
+| POST | `/api/sync` | 一 | 增量同步任务大表（首次全量） |
+| GET | `/api/home/summary` | 二 | 首页总览（KPI + 关注任务详情） |
+| GET | `/api/sprints` | 三/四 | Sprint 列表（当前周判定） |
+| GET | `/api/sprints/:id/issues` | 四 | Sprint 任务（读大表） |
+| POST | `/api/sprints/:id/baseline` | 三 | 生成基线（先强制同步） |
+| GET | `/api/sprints/:id/baseline` | 三 | 最新基线 |
+| GET | `/api/sprints/:id/reconcile` | 三 | 核对结果 |
+| GET | `/api/focus` | 二/三/四 | 关注 key 列表 |
+| POST/DELETE | `/api/focus/:key` | 二/三/四 | 设置/取消关注 |
+| GET/PUT | `/api/config` | 五 | JIRA 配置（PAT 脱敏） |
+| POST | `/api/config/test` | 五 | 测试 JIRA 连接 |
+| GET/PUT | `/api/ai/config` | 五 | DeepSeek 配置（Key 脱敏） |
+| POST | `/api/ai/config/test` | 五 | 测试 DeepSeek 连接 |
+| POST | `/api/ai/models` | 五 | 官方模型列表 |
+| POST | `/api/sprints/:id/report` | 三 | 生成 AI 周报 |
+
+## 附录 C：错误处理与边界
+
+- MongoDB 不可用：2s 快速降级（server-selection 超时），不阻塞启动；配置接口返回 500 而非挂起。
+- JIRA 网络：依赖 Windows 企业准入路由；WSL 内到内网 IP 的 TCP 可能不通（DNS 正常、公网正常），表现为 502/30s 超时；大表快照功能不受影响。
+- 时区：日期比较归一化到 UTC 日历日，避免偏移误判当天/逾期。
+- 无基线 / 未配置 Key：前端明确提示，不阻塞。
+
+## 附录 D：验证状态与遗留
+
+**已验证**：Go build/test（reconcile/ai httptest）、vue-tsc+vite build、真实 JIRA 联调（Sprint/当前周/29 issue 字段映射）、MongoDB 端到端（配置保存/基线/核对/首页/885 条全量+12 条增量）、DeepSeek 模型列表真实拉取。
 
 **遗留**：
-- DeepSeek 真实周报生成待在页面填 Key 后验证（本环境不假设有 Key）。
-- Vue Vapor Mode 未启用（工具链未稳定），main.ts 留升级点。
-- MongoDB 容器无数据卷挂载，删除容器会丢数据；建议后续加 `-v ~/mongo-data:/data/db`。
-- WSL 内网路由问题：WSL 未继承 Windows 企业网关 `10.5.139.244` 的 /32 路由，需重连准入后 `wsl --shutdown` 或 sudo 加策略路由。
+1. DeepSeek 真实周报生成待页面填 Key 后验证（本环境不假设有 Key）。
+2. Vue Vapor Mode 未启用（工具链未稳定），main.ts 留升级点。
+3. MongoDB 容器无数据卷，删容器丢数据；建议加 `-v ~/mongo-data:/data/db`。
+4. WSL 内网路由：未继承 Windows 企业网关 `10.5.139.244` 的 /32 路由，需重连准入后 `wsl --shutdown` 或 sudo 加策略路由。
