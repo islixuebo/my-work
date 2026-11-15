@@ -1,0 +1,55 @@
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult } from '../types'
+
+const BROWSE = 'https://idv-jira.tcl.com/browse'
+
+async function get<T>(path: string): Promise<T> {
+  const r = await fetch(path)
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  return r.json() as Promise<T>
+}
+
+export const apiClient = {
+  getSprints: () => get<Sprint[]>('/api/sprints'),
+  getIssues: (id: number) => get<Issue[]>(`/api/sprints/${id}/issues`),
+  getBaseline: (id: number) => get<any>(`/api/sprints/${id}/baseline`),
+  createBaseline: async (id: number) => {
+    const r = await fetch(`/api/sprints/${id}/baseline`, { method: 'POST' })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data
+  },
+  reconcile: (id: number) => get<ReconcileResult>(`/api/sprints/${id}/reconcile`),
+  listFocus: () => get<string[]>('/api/focus'),
+  setFocus: async (key: string, note = '') => {
+    const r = await fetch(`/api/focus/${key}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note })
+    })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  },
+  removeFocus: async (key: string) => {
+    const r = await fetch(`/api/focus/${key}`, { method: 'DELETE' })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  },
+  getConfig: () => get<JiraConfig>('/api/config'),
+  updateConfig: async (body: { baseUrl: string; pat?: string; browseBaseUrl?: string }) => {
+    const r = await fetch('/api/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as JiraConfig & { ok: boolean }
+  },
+  testConfig: async (body: { baseUrl: string; pat?: string }) => {
+    const r = await fetch('/api/config/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return r.json() as Promise<TestResult>
+  },
+  browseUrl: (key: string, browse?: string) => `${browse || BROWSE}/${key}`
+}

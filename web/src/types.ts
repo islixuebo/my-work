@@ -1,0 +1,65 @@
+export interface Sprint {
+  id: number
+  name: string
+  state: string
+  startDate: string
+  endDate: string
+  isCurrent: boolean
+}
+
+export interface Issue {
+  key: string
+  summary: string
+  type: string
+  status: string
+  statusCategory: string
+  priority: string
+  assignee: string
+  duedate: string
+  epicKey: string
+  sprintId: number
+}
+
+export interface KPI {
+  total: number
+  completed: number
+  undone: number
+  overdue: number
+  moved: number
+  added: number
+  completionRate: number | null
+}
+
+export interface MovedIssue {
+  key: string
+  summary: string
+  fromSprint: number
+  toSprint: number
+  duedate: string
+}
+
+export interface ReconcileResult {
+  error?: string
+  message?: string
+  completed: Issue[]
+  undone: Issue[]
+  moved: MovedIssue[]
+  added: Issue[]
+  removed: Issue[]
+  overdue: Issue[]
+  kpi: KPI
+}
+
+export interface JiraConfig {
+  baseUrl: string
+  browseUrl: string
+  patMasked: string
+  configured: boolean
+  updatedAt?: string
+}
+
+export interface TestResult {
+  ok: boolean
+  displayName?: string
+  error?: string
+}

@@ -1,0 +1,207 @@
+<script setup lang="ts">
+import { ref, onMounted, computed } from 'vue'
+import { apiClient } from '../api/client'
+import type { Sprint, Issue, MovedIssue, ReconcileResult, JiraConfig } from '../types'
+
+const props = defineProps<{ config: JiraConfig | null }>()
+
+const sprints = ref<Sprint[]>([])
+const selectedId = ref<number | null>(null)
+const result = ref<ReconcileResult | null>(null)
+const focusSet = ref<Set<string>>(new Set())
+const loading = ref(false)
+const error = ref('')
+const hasBaseline = ref(false)
+const genBusy = ref(false)
+
+const currentSprint = computed(() => sprints.value.find(s => s.isCurrent) || sprints.value[0])
+const browseBase = computed(() => props.config?.browseUrl)
+
+onMounted(async () => {
+  try {
+    sprints.value = await apiClient.getSprints()
+    try { focusSet.value = new Set(await apiClient.listFocus()) } catch { /* ignore */ }
+    if (currentSprint.value) {
+      selectedId.value = currentSprint.value.id
+      await load()
+    }
+  } catch (e: any) {
+    error.value = '加载 Sprint 失败：' + e.message
+  }
+})
+
+async function load() {
+  if (selectedId.value == null) return
+  loading.value = true
+  error.value = ''
+  try {
+    const b = await apiClient.getBaseline(selectedId.value)
+    hasBaseline.value = !!b
+    const r = await apiClient.reconcile(selectedId.value)
+    if (r.error === 'no_baseline') {
+      result.value = null
+      hasBaseline.value = false
+    } else {
+      result.value = r
+    }
+  } catch (e: any) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
+}
+
+async function genBaseline() {
+  if (selectedId.value == null) return
+  genBusy.value = true
+  error.value = ''
+  try {
+    await apiClient.createBaseline(selectedId.value)
+    await load()
+  } catch (e: any) {
+    error.value = '生成基线失败：' + e.message
+  } finally {
+    genBusy.value = false
+  }
+}
+
+async function toggleFocus(key: string) {
+  const next = new Set(focusSet.value)
+  const had = next.has(key)
+  if (had) next.delete(key)
+  else next.add(key)
+  focusSet.value = next
+  try {
+    if (had) await apiClient.removeFocus(key)
+    else await apiClient.setFocus(key)
+  } catch (e: any) {
+    const revert = new Set(focusSet.value)
+    if (had) revert.add(key); else revert.delete(key)
+    focusSet.value = revert
+    error.value = '关注标记保存失败：' + e.message
+  }
+}
+
+function pct(r: number | null) {
+  return r == null ? '-' : (r * 100).toFixed(0) + '%'
+}
+
+// 重点关注的 issue（来自已完成/未完成/新增/逾期，均为 Issue）
+const focusKeys = computed<Issue[]>(() => {
+  if (!result.value) return []
+  const all = [...result.value.completed, ...result.value.undone, ...result.value.added, ...result.value.overdue]
+  return all.filter(i => focusSet.value.has(i.key))
+})
+
+type Grp = { label: string; items: (Issue | MovedIssue)[] }
+const groups = computed<Grp[]>(() => {
+  if (!result.value) return []
+  const r = result.value
+  return [
+    { label: '已完成', items: r.completed },
+    { label: '未完成', items: r.undone },
+    { label: '移走（原周→现周）', items: r.moved },
+    { label: '新增', items: r.added },
+    { label: '逾期', items: r.overdue }
+  ]
+})
+
+function keyOf(it: Issue | MovedIssue): string { return it.key }
+function summaryOf(it: Issue | MovedIssue): string { return it.summary }
+function dueOf(it: Issue | MovedIssue): string { return (it as Issue).duedate || '-' }
+function movedOf(it: Issue | MovedIssue): string {
+  const m = it as MovedIssue
+  return m.fromSprint !== undefined ? `${m.fromSprint} → ${m.toSprint}` : ''
+}
+</script>
+
+<template>
+  <div style="max-width:1180px;margin:0 auto;padding:24px">
+    <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
+
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+      <label style="font-size:14px;color:#374151">Sprint：</label>
+      <select
+        :value="selectedId ?? ''"
+        @change="selectedId = +(($event.target as HTMLSelectElement).value); load()"
+        style="padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;min-width:280px"
+      >
+        <option v-for="s in sprints" :key="s.id" :value="s.id">
+          {{ s.name }}（{{ s.startDate }}~{{ s.endDate }}）{{ s.isCurrent ? ' · 本周' : '' }}
+        </option>
+      </select>
+      <button :disabled="genBusy" @click="genBaseline" style="padding:7px 16px;border:none;background:#1a73e8;color:#fff;border-radius:6px;cursor:pointer">
+        {{ genBusy ? '生成中…' : '生成本周基线' }}
+      </button>
+      <button :disabled="loading" @click="load" style="padding:7px 16px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer">
+        {{ loading ? '刷新中…' : '刷新核对' }}
+      </button>
+    </div>
+
+    <div v-if="!hasBaseline" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;padding:10px 14px;border-radius:8px;margin-bottom:16px">
+      尚未生成本周基线，请点击「生成本周基线」锁定周初计划。
+    </div>
+
+    <div v-if="result" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:20px">
+      <div
+        v-for="(v, k) in [
+          { label:'计划总数', val: result.kpi.total },
+          { label:'完成数', val: result.kpi.completed },
+          { label:'未完成', val: result.kpi.undone },
+          { label:'逾期数', val: result.kpi.overdue },
+          { label:'移走数', val: result.kpi.moved },
+          { label:'新增数', val: result.kpi.added },
+          { label:'完成率', val: pct(result.kpi.completionRate) }
+        ]"
+        :key="k"
+        :style="{background: v.label==='逾期数' && Number(v.val)>0 ? '#fff0f0':'#fff', border:'1px solid #e5e6eb', borderRadius:10, padding:'14px 16px'}"
+      >
+        <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
+        <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.label==='逾期数' && Number(v.val)>0 ? '#b91c1c':'#1f2329'}">{{ v.val }}</div>
+      </div>
+    </div>
+
+    <section v-if="focusKeys.length" style="margin-bottom:22px">
+      <h3 style="font-size:16px">★ 重点关注（{{ focusKeys.length }}）</h3>
+      <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #fcd34d;border-radius:8px;overflow:hidden">
+        <tbody>
+          <tr v-for="it in focusKeys" :key="it.key" style="border-top:1px solid #f0f1f2;font-size:13px;background:#fffbeb">
+            <td style="padding:8px 10px"><a :href="apiClient.browseUrl(it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
+            <td style="padding:8px 10px">{{ it.summary }}</td>
+            <td style="padding:8px 10px">{{ it.duedate || '-' }}</td>
+            <td style="padding:8px 10px"><button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section v-for="grp in groups" :key="grp.label" style="margin-bottom:22px">
+      <h3 style="font-size:16px">{{ grp.label }}（{{ grp.items.length }}）</h3>
+      <div v-if="grp.items.length===0" style="color:#9ca3af;font-size:13px">无</div>
+      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden">
+        <thead style="background:#fafafa;color:#6b7280;font-size:12px">
+          <tr>
+            <th style="text-align:left;padding:8px 10px">Key</th>
+            <th style="text-align:left;padding:8px 10px">标题</th>
+            <th style="text-align:left;padding:8px 10px">截止日</th>
+            <th style="text-align:left;padding:8px 10px">移动</th>
+            <th style="text-align:left;padding:8px 10px">关注</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="it in grp.items" :key="keyOf(it)" style="border-top:1px solid #f0f1f2;font-size:13px">
+            <td style="padding:8px 10px"><a :href="apiClient.browseUrl(keyOf(it), browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ keyOf(it) }}</a></td>
+            <td style="padding:8px 10px">{{ summaryOf(it) }}</td>
+            <td style="padding:8px 10px">{{ dueOf(it) }}</td>
+            <td style="padding:8px 10px"><span v-if="movedOf(it)" style="color:#b45309">{{ movedOf(it) }}</span></td>
+            <td style="padding:8px 10px">
+              <button @click="toggleFocus(keyOf(it))" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
+                {{ focusSet.has(keyOf(it)) ? '★' : '☆' }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</template>
