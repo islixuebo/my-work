@@ -3,11 +3,12 @@ import { ref, provide } from 'vue'
 import HomePage from './components/HomePage.vue'
 import WeekPlanPage from './components/WeekPlanPage.vue'
 import DigitalProjectsPage from './components/DigitalProjectsPage.vue'
+import RequirementsPage from './components/RequirementsPage.vue'
 import ConfigPage from './components/ConfigPage.vue'
 import type { JiraConfig } from './types'
 import { apiClient } from './api/client'
 
-const tab = ref<'home' | 'plan' | 'digital' | 'config'>('home')
+const tab = ref<'home' | 'plan' | 'digital' | 'requirements' | 'config'>('home')
 const pmOpen = ref(true) // 「项目管理」分组展开/收起
 const config = ref<JiraConfig | null>(null)
 
@@ -72,6 +73,10 @@ function menuBtn(active: boolean, indent = false) {
             @click="tab='digital'"
             :style="menuBtn(tab==='digital', true)"
           >数字化项目</button>
+          <button
+            @click="tab='requirements'"
+            :style="menuBtn(tab==='requirements', true)"
+          >数字化需求</button>
         </template>
         <button
           @click="tab='config'"
@@ -82,6 +87,7 @@ function menuBtn(active: boolean, indent = false) {
         <HomePage v-if="tab==='home'" />
         <WeekPlanPage v-else-if="tab==='plan'" :config="config" />
         <DigitalProjectsPage v-else-if="tab==='digital'" />
+        <RequirementsPage v-else-if="tab==='requirements'" />
         <ConfigPage v-else :config="config" @saved="onSaved" />
       </main>
     </div>

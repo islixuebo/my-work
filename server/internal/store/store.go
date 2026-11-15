@@ -11,6 +11,7 @@ import (
 
 type IssueDoc struct {
 	Key            string `bson:"key"`
+	Project        string `bson:"project"`
 	Summary        string `bson:"summary"`
 	Type           string `bson:"type"`
 	Status         string `bson:"status"`
@@ -55,6 +56,11 @@ type AIConfig struct {
 // SyncState 是任务增量同步水位，单条记录 _id=issue_sync。
 type SyncState struct {
 	LastSyncedAt time.Time `bson:"lastSyncedAt"`
+}
+
+// SprintCache 是 Sprint 列表缓存（JSON），JIRA 不可用时兜底，单条记录 _id=sprints_cache。
+type SprintCache struct {
+	JSON string `bson:"json"`
 }
 
 type Store struct {
@@ -217,6 +223,19 @@ func (s *Store) GetIssuesBySprint(ctx context.Context, sprintID int) ([]IssueDoc
 	return docs, nil
 }
 
+// GetIssuesByProject 返回快照中某项目的全部任务。
+func (s *Store) GetIssuesByProject(ctx context.Context, project string) ([]IssueDoc, error) {
+	cur, err := s.issueCache.Find(ctx, bson.M{"project": project})
+	if err != nil {
+		return nil, err
+	}
+	var docs []IssueDoc
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	return docs, nil
+}
+
 // GetIssuesByKeys 按 key 批量取快照任务（重点关注详情等场景）。
 func (s *Store) GetIssuesByKeys(ctx context.Context, keys []string) ([]IssueDoc, error) {
 	if len(keys) == 0 {
@@ -236,4 +255,20 @@ func (s *Store) GetIssuesByKeys(ctx context.Context, keys []string) ([]IssueDoc,
 // CountIssuesBySprint 快照中某 Sprint 的任务数。
 func (s *Store) CountIssuesBySprint(ctx context.Context, sprintID int) (int64, error) {
 	return s.issueCache.CountDocuments(ctx, bson.M{"sprintId": sprintID})
+}
+
+// GetSprintCache / SaveSprintCache：Sprint 列表的持久化兜底（JSON 字符串）。
+func (s *Store) GetSprintCache(ctx context.Context) (string, error) {
+	var c SprintCache
+	err := s.jiraConfig.FindOne(ctx, bson.M{"_id": "sprints_cache"}).Decode(&c)
+	if err == mongo.ErrNoDocuments {
+		return "", nil
+	}
+	return c.JSON, err
+}
+
+func (s *Store) SaveSprintCache(ctx context.Context, jsonStr string) error {
+	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "sprints_cache"},
+		bson.M{"$set": SprintCache{JSON: jsonStr}}, options.Update().SetUpsert(true))
+	return err
 }

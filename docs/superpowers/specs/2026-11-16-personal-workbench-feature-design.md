@@ -6,7 +6,7 @@
 
 ## 0. 系统与全局原则
 
-**定位**：本地运行的单用户工作台，面向 JIRA `SDCDIGI` 项目，核心是「周计划基线核对」；周初锁定计划快照，周内随时核出已完成/未完成/移走/新增/逾期，辅以重点关注、任务总览、数字化项目视图与 DeepSeek AI 周报。范围：仅 SDCDIGI、仅周维度。
+**定位**：本地运行的单用户工作台，覆盖 JIRA `SDCDIGI`（Sprint 周计划）与 `SDCDN`（数字化需求，看板项目）两个项目。核心是 SDCDIGI 的「周计划基线核对」——周初锁定计划快照，周内随时核出已完成/未完成/移走/新增/逾期；辅以重点关注、任务总览、数字化需求视图与 DeepSeek AI 周报。周计划核对仅针对 SDCDIGI（周维度）。
 
 **全局设计原则 —— 一张任务大表 + 功能引用**：所有 JIRA 任务统一存于 `issue_cache`（每 key 一文档，全字段），其余功能全部直接引用该表，不再各自实时请求 JIRA；数据新鲜度由统一的增量同步保证（见模块一）。
 
@@ -16,16 +16,17 @@
 
 ```
 顶部头部：个人工作台 | 右侧当前 JIRA 地址
-左侧菜单：首页 / 项目管理 ▾（周计划、数字化项目）/ 配置管理
+左侧菜单：首页 / 项目管理 ▾（周计划、数字化项目、数字化需求）/ 配置管理
 ```
 
 | 模块 | 页面 | 一句话 |
 |---|---|---|
 | 一、任务数据 | （无独立页面） | 大表 + 增量同步，所有功能的数据底座 |
 | 二、首页总览 | 首页 | 本周 KPI + 重点关注聚合 |
-| 三、周计划 | 项目管理 → 周计划 | 基线核对 + 重点关注 + AI 周报 |
-| 四、数字化项目 | 项目管理 → 数字化项目 | 按 Epic 分组 + 过滤器 |
-| 五、配置管理 | 配置管理 | JIRA 与 DeepSeek 凭证配置 |
+| 三、周计划 | 项目管理 → 周计划 | 基线核对 + 重点关注 + AI 周报（SDCDIGI） |
+| 四、数字化项目 | 项目管理 → 数字化项目 | SDCDIGI 当前周按 Epic 分组 + 过滤器 |
+| 五、数字化需求 | 项目管理 → 数字化需求 | SDCDN 全部需求按 Epic 分组 + 过滤器 |
+| 六、配置管理 | 配置管理 | JIRA 与 DeepSeek 凭证配置 |
 
 ---
 
@@ -37,16 +38,16 @@
 
 **数据流**：
 1. `POST /api/sync` 触发同步。
-2. 首次（水位为空）：JQL `project = SDCDIGI ORDER BY key ASC` 全量分页拉取（实测 885 条）。
-3. 后续：JQL `project = SDCDIGI AND updated >= "<上次同步-60s>"` 只拉变更任务（实测每次 12 条）。回退 60s 防边界漏单，重叠 upsert 幂等。
-4. 按 key 逐条 upsert 进 `issue_cache`；水位写 `app_config` 的 `_id=issue_sync`；生成基线前强制同步一次。
+2. 首次（水位为空）：JQL `project IN (SDCDIGI, SDCDN) ORDER BY key ASC` 全量分页拉取（实测 1151 条：SDCDIGI 885 + SDCDN 266）。
+3. 后续：JQL `project IN (SDCDIGI, SDCDN) AND updated >= "<上次同步-60s>"` 只拉变更任务（实测每次 12 条）。回退 60s 防边界漏单，重叠 upsert 幂等。
+4. 按 key 逐条 upsert 进 `issue_cache`；`project` 字段从 issue key 前缀提取（SDCDN-6 → SDCDN）；水位写 `app_config` 的 `_id=issue_sync`；生成基线前强制同步一次。
 5. 任务移走时 sprintId 随 upsert 更新，自动从旧 Sprint 视图消失，无需删除逻辑。
 
 **接口**：`POST /api/sync`（返回 `{ok, updated, full, syncedAt}`）
 
-**数据**：`issue_cache` 集合，`_id=key`，字段 summary/type/status/statusCategory/priority/assignee/duedate/epicKey/sprintId；水位 `app_config:_id=issue_sync`。
+**数据**：`issue_cache` 集合，`_id=key`，字段 project/summary/type/status/statusCategory/priority/assignee/duedate/epicKey/sprintId；水位 `app_config:_id=issue_sync`。
 
-**依赖**：JIRA `/rest/api/2/search`（唯一实时数据源）；本模块被模块二/三/四全部依赖。
+**依赖**：JIRA `/rest/api/2/search`（唯一实时数据源）；本模块被模块二/三/四/五全部依赖。
 
 ---
 
@@ -147,7 +148,26 @@
 
 ---
 
-## 模块五：配置管理
+## 模块五：数字化需求
+
+**定位**：SDCDN（看板项目，无 Sprint）全部需求按数字化项目（Epic）聚合展示，支持与数字化项目页一致的多维过滤。与模块四的区别：数据源为 SDCDN 全量而非 SDCDIGI 当前周、无 Sprint/周维度。
+
+**界面**：
+- 标题：`SDCDN 项目全部需求 · 共 N 条` + 「刷新」按钮（先同步再拉数据）
+- 过滤栏：任务类型下拉 / 状态下拉 / 「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」，条件叠加生效
+- 分组列表：按 Epic 分组，每组标题+任务数；组内表格 Key（跳 JIRA）/标题/类型/状态（完成绿色）/负责人/截止日/★ 关注；无 Epic 归入「未关联数字化项目」
+
+**数据流**：`sync` → `GET /api/requirements`（后端按 `project=SDCDN` 读大表）→ 前端过滤 + 按 epicKey 分组。
+
+**接口**：`GET /api/requirements`、复用 `GET/POST/DELETE /api/focus`
+
+**数据**：读 `issue_cache`（project=SDCDN，实测 266 条 / 5 个 Epic）、`focus_tasks`。
+
+**依赖**：模块一（大表）、关注标记。
+
+---
+
+## 模块六：配置管理
 
 **定位**：面板内管理 JIRA 与 DeepSeek 凭证，保存即时生效。
 
@@ -181,14 +201,14 @@
 
 | 集合/记录 | 内容 | 使用模块 |
 |---|---|---|
-| `issue_cache` | 任务大表，每 key 一文档，全字段 | 一/二/三/四 |
+| `issue_cache` | 任务大表，每 key 一文档，含 `project` 字段区分 SDCDIGI/SDCDN | 一/二/三/四/五 |
 | `baselines` | 基线快照 `{sprintId, sprintName, capturedAt, issueCount, issues[]}` | 二/三 |
-| `focus_tasks` | 重点关注 `{key, note, createdAt}`，key 唯一 | 二/三/四 |
-| `app_config:_id=jira` | JIRA 地址/PAT/浏览前缀 | 五 |
-| `app_config:_id=deepseek` | DeepSeek 地址/Key/模型 | 五 |
+| `focus_tasks` | 重点关注 `{key, note, createdAt}`，key 唯一 | 二/三/四/五 |
+| `app_config:_id=jira` | JIRA 地址/PAT/浏览前缀 | 六 |
+| `app_config:_id=deepseek` | DeepSeek 地址/Key/模型 | 六 |
 | `app_config:_id=issue_sync` | 增量同步水位 `lastSyncedAt` | 一 |
 
-## 附录 B：REST API 全表（18 个）
+## 附录 B：REST API 全表（19 个）
 
 | 方法 | 路径 | 模块 | 说明 |
 |---|---|---|---|
@@ -196,16 +216,17 @@
 | GET | `/api/home/summary` | 二 | 首页总览（KPI + 关注任务详情） |
 | GET | `/api/sprints` | 三/四 | Sprint 列表（当前周判定） |
 | GET | `/api/sprints/:id/issues` | 四 | Sprint 任务（读大表） |
+| GET | `/api/requirements` | 五 | SDCDN 全部需求（读大表） |
 | POST | `/api/sprints/:id/baseline` | 三 | 生成基线（先强制同步） |
 | GET | `/api/sprints/:id/baseline` | 三 | 最新基线 |
 | GET | `/api/sprints/:id/reconcile` | 三 | 核对结果 |
-| GET | `/api/focus` | 二/三/四 | 关注 key 列表 |
-| POST/DELETE | `/api/focus/:key` | 二/三/四 | 设置/取消关注 |
-| GET/PUT | `/api/config` | 五 | JIRA 配置（PAT 脱敏） |
-| POST | `/api/config/test` | 五 | 测试 JIRA 连接 |
-| GET/PUT | `/api/ai/config` | 五 | DeepSeek 配置（Key 脱敏） |
-| POST | `/api/ai/config/test` | 五 | 测试 DeepSeek 连接 |
-| POST | `/api/ai/models` | 五 | 官方模型列表 |
+| GET | `/api/focus` | 二/三/四/五 | 关注 key 列表 |
+| POST/DELETE | `/api/focus/:key` | 二/三/四/五 | 设置/取消关注 |
+| GET/PUT | `/api/config` | 六 | JIRA 配置（PAT 脱敏） |
+| POST | `/api/config/test` | 六 | 测试 JIRA 连接 |
+| GET/PUT | `/api/ai/config` | 六 | DeepSeek 配置（Key 脱敏） |
+| POST | `/api/ai/config/test` | 六 | 测试 DeepSeek 连接 |
+| POST | `/api/ai/models` | 六 | 官方模型列表 |
 | POST | `/api/sprints/:id/report` | 三 | 生成 AI 周报 |
 
 ## 附录 C：错误处理与边界
@@ -217,7 +238,7 @@
 
 ## 附录 D：验证状态与遗留
 
-**已验证**：Go build/test（reconcile/ai httptest）、vue-tsc+vite build、真实 JIRA 联调（Sprint/当前周/29 issue 字段映射）、MongoDB 端到端（配置保存/基线/核对/首页/885 条全量+12 条增量）、DeepSeek 模型列表真实拉取。
+**已验证**：Go build/test（reconcile/ai httptest）、vue-tsc+vite build、真实 JIRA 联调（Sprint/当前周/29 issue 字段映射）、MongoDB 端到端（配置保存/基线/核对/首页/885 条全量+12 条增量）、DeepSeek 模型列表真实拉取、双项目全量同步 1151 条（SDCDIGI 885 + SDCDN 266）与 `/api/requirements` 266 条返回。
 
 **遗留**：
 1. DeepSeek 真实周报生成待页面填 Key 后验证（本环境不假设有 Key）。

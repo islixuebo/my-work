@@ -9,6 +9,7 @@ export interface Sprint {
 
 export interface Issue {
   key: string
+  project?: string
   summary: string
   type: string
   status: string

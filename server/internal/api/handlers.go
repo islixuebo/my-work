@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"jira-panel/internal/ai"
@@ -19,6 +21,9 @@ import (
 type Handler struct {
 	jc *jira.Client
 	st *store.Store
+
+	sprintMu     sync.RWMutex
+	sprintCache  []jira.Sprint // Sprint 列表最近一次成功结果，JIRA 不可用时兜底
 }
 
 func NewHandler(jc *jira.Client, st *store.Store) *Handler {
@@ -34,11 +39,12 @@ func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
 	}
 	var jql string
 	full := last.IsZero()
+	const projects = "SDCDIGI, SDCDN"
 	if full {
-		jql = "project = SDCDIGI ORDER BY key ASC"
+		jql = "project IN (" + projects + ") ORDER BY key ASC"
 	} else {
 		from := last.Add(-60 * time.Second).Format("2006/01/02 15:04")
-		jql = fmt.Sprintf("project = SDCDIGI AND updated >= \"%s\" ORDER BY updated ASC", from)
+		jql = fmt.Sprintf("project IN (%s) AND updated >= \"%s\" ORDER BY updated ASC", projects, from)
 	}
 	issues, err := h.jc.SearchIssues(jql)
 	if err != nil {
@@ -47,7 +53,7 @@ func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
 	docs := make([]store.IssueDoc, 0, len(issues))
 	for _, i := range issues {
 		docs = append(docs, store.IssueDoc{
-			Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status,
+			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee,
 			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID,
 		})
@@ -70,7 +76,7 @@ func (h *Handler) sprintIssuesFromCache(sprintID int) ([]jira.Issue, error) {
 	issues := make([]jira.Issue, 0, len(docs))
 	for _, d := range docs {
 		issues = append(issues, jira.Issue{
-			Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status,
+			Key: d.Key, Project: d.Project, Summary: d.Summary, Type: d.Type, Status: d.Status,
 			StatusCategory: d.StatusCategory, Priority: d.Priority, Assignee: d.Assignee,
 			Duedate: d.Duedate, EpicKey: d.EpicKey, SprintID: d.SprintID,
 		})
@@ -78,8 +84,39 @@ func (h *Handler) sprintIssuesFromCache(sprintID int) ([]jira.Issue, error) {
 	return issues, nil
 }
 
-func (h *Handler) ListSprints(c *gin.Context) {
+// getSprintsWithFallback 实时拉 Sprint 列表并缓存；JIRA 不可用时返回最近一次成功结果。
+func (h *Handler) getSprintsWithFallback() ([]jira.Sprint, error) {
 	sprints, err := h.jc.ListSprints()
+	if err == nil {
+		h.sprintMu.Lock()
+		h.sprintCache = sprints
+		h.sprintMu.Unlock()
+		if b, e := json.Marshal(sprints); e == nil {
+			_ = h.st.SaveSprintCache(context.Background(), string(b))
+		}
+		return sprints, nil
+	}
+	h.sprintMu.RLock()
+	cached := h.sprintCache
+	h.sprintMu.RUnlock()
+	if len(cached) > 0 {
+		return cached, nil
+	}
+	// 内存无缓存（如刚重启），从 Mongo 取上次成功结果
+	if raw, e := h.st.GetSprintCache(context.Background()); e == nil && raw != "" {
+		var fromDB []jira.Sprint
+		if json.Unmarshal([]byte(raw), &fromDB) == nil && len(fromDB) > 0 {
+			h.sprintMu.Lock()
+			h.sprintCache = fromDB
+			h.sprintMu.Unlock()
+			return fromDB, nil
+		}
+	}
+	return nil, err
+}
+
+func (h *Handler) ListSprints(c *gin.Context) {
+	sprints, err := h.getSprintsWithFallback()
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
@@ -150,7 +187,7 @@ func (h *Handler) CreateBaseline(c *gin.Context) {
 	docs := make([]store.IssueDoc, 0, len(issues))
 	for _, i := range issues {
 		docs = append(docs, store.IssueDoc{
-			Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status,
+			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee,
 			Duedate: i.Duedate, EpicKey: i.EpicKey, SprintID: i.SprintID,
 		})
@@ -472,7 +509,7 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 
 // HomeSummary 首页总览：当前周 KPI + 重点关注任务实时详情。
 func (h *Handler) HomeSummary(c *gin.Context) {
-	sprints, err := h.jc.ListSprints()
+	sprints, err := h.getSprintsWithFallback()
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
@@ -534,8 +571,27 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 	})
 }
 
+// ListRequirements 返回 SDCDN（数字化&AI需求）项目的全部任务（读大表）。
+func (h *Handler) ListRequirements(c *gin.Context) {
+	docs, err := h.st.GetIssuesByProject(context.Background(), "SDCDN")
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	out := make([]gin.H, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, gin.H{
+			"key": d.Key, "project": d.Project, "summary": d.Summary, "type": d.Type,
+			"status": d.Status, "statusCategory": d.StatusCategory, "priority": d.Priority,
+			"assignee": d.Assignee, "duedate": d.Duedate, "epicKey": d.EpicKey, "sprintId": d.SprintID,
+		})
+	}
+	c.JSON(http.StatusOK, out)
+}
+
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/sync", h.Sync)
+	r.GET("/api/requirements", h.ListRequirements)
 	r.GET("/api/home/summary", h.HomeSummary)
 	r.GET("/api/sprints", h.ListSprints)
 	r.GET("/api/sprints/:id/issues", h.SprintIssues)

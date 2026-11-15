@@ -11,12 +11,19 @@ async function get<T>(path: string): Promise<T> {
 export const apiClient = {
   getHomeSummary: () => get<HomeSummary>('/api/home/summary'),
   syncIssues: async () => {
-    const r = await fetch('/api/sync', { method: 'POST' })
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    return r.json() as Promise<{ ok: boolean; updated: number; full: boolean }>
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 5000)
+    try {
+      const r = await fetch('/api/sync', { method: 'POST', signal: ctrl.signal })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      return await r.json() as { ok: boolean; updated: number; full: boolean }
+    } finally {
+      clearTimeout(timer)
+    }
   },
   getSprints: () => get<Sprint[]>('/api/sprints'),
   getIssues: (id: number) => get<Issue[]>(`/api/sprints/${id}/issues`),
+  getRequirements: () => get<Issue[]>('/api/requirements'),
   getBaseline: (id: number) => get<any>(`/api/sprints/${id}/baseline`),
   createBaseline: async (id: number) => {
     const r = await fetch(`/api/sprints/${id}/baseline`, { method: 'POST' })

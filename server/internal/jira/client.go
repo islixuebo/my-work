@@ -19,7 +19,8 @@ type Client struct {
 }
 
 func New(base, token string) *Client {
-	return &Client{base: base, token: token, http: &http.Client{Timeout: 30 * time.Second}}
+	// 3s 超时：JIRA 内网实测 0.1s；网络异常时快速失败降级用本地快照/缓存（原 30s 会卡死页面）
+	return &Client{base: base, token: token, http: &http.Client{Timeout: 3 * time.Second}}
 }
 
 // SetCredentials 运行时热更新 JIRA 地址与 PAT。

@@ -11,8 +11,17 @@ import (
 
 var sprintIDRe = regexp.MustCompile(`id=(\d+)`)
 
+// projectOf 从 issue key 提取项目前缀（如 SDCDN-6 → SDCDN）。
+func projectOf(key string) string {
+	if i := strings.LastIndex(key, "-"); i > 0 {
+		return key[:i]
+	}
+	return ""
+}
+
 type Issue struct {
 	Key            string `json:"key"`
+	Project        string `json:"project"`
 	Summary        string `json:"summary"`
 	Type           string `json:"type"`
 	Status         string `json:"status"`
@@ -138,6 +147,7 @@ func (c *Client) searchJQL(jql string) ([]Issue, error) {
 		for _, it := range sr.Issues {
 			out = append(out, Issue{
 				Key:            it.Key,
+				Project:        projectOf(it.Key),
 				Summary:        it.Fields.Summary,
 				Type:           it.Fields.Issuetype.Name,
 				Status:         it.Fields.Status.Name,

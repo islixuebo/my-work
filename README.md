@@ -1,6 +1,6 @@
 # 个人工作台
 
-针对 JIRA `SDCDIGI` 项目的**个人工作台**：周初锁定基线，周内随时核出「已完成 / 未完成 / 移走 / 新增 / 逾期」，并提供首页总览、数字化项目视图、重点关注、DeepSeek AI 周报与面板内配置管理。
+面向 JIRA `SDCDIGI`（Sprint 周计划）与 `SDCDN`（数字化需求）两项目的**个人工作台**：周初锁定基线，周内随时核出「已完成 / 未完成 / 移走 / 新增 / 逾期」，并提供首页总览、数字化项目/数字化需求视图、重点关注、DeepSeek AI 周报与面板内配置管理。
 
 完整功能设计见 `docs/superpowers/specs/2026-11-16-personal-workbench-feature-design.md`。
 
@@ -16,7 +16,8 @@
 
 - **首页**：当前周 KPI + 重点关注任务聚合（状态/截止日/逾期标红）
 - **项目管理 → 周计划**：Sprint 选择（默认当前周，日期显示为 年-月-日（周几））、基线生成、核对分组、KPI、★ 重点关注、AI 周报生成与复制
-- **项目管理 → 数字化项目**：当前周任务按 Epic 分组，支持任务类型/状态/只看关注/关键字过滤
+- **项目管理 → 数字化项目**：SDCDIGI 当前周任务按 Epic 分组，支持任务类型/状态/只看关注/关键字过滤
+- **项目管理 → 数字化需求**：SDCDN 全部需求（看板项目，无 Sprint）按 Epic 分组，同样的过滤能力
 - **配置管理**：JIRA 地址/PAT 与 DeepSeek 地址/Key/模型（模型从官方 `/v1/models` 拉取下拉），测试连接、脱敏展示、保存即时生效
 - **任务大表**：`issue_cache` 存全量任务，首次全量、之后按 `updated >= 上次同步-60s` 增量同步，所有功能引用同一张表
 
@@ -54,6 +55,7 @@ npm run dev                  # 默认 http://localhost:5173，/api 代理到 :80
 | GET | `/api/home/summary` | 首页总览（KPI + 关注任务详情） |
 | GET | `/api/sprints` | Sprint 列表（当前周判定，实时 JIRA） |
 | GET | `/api/sprints/:id/issues` | Sprint 任务（读大表） |
+| GET | `/api/requirements` | SDCDN 全部需求（读大表） |
 | POST/GET | `/api/sprints/:id/baseline` | 生成/读取基线 |
 | GET | `/api/sprints/:id/reconcile` | 核对结果 |
 | GET/POST/DELETE | `/api/focus` , `/api/focus/:key` | 重点关注 |
@@ -66,7 +68,7 @@ npm run dev                  # 默认 http://localhost:5173，/api 代理到 :80
 
 ## 数据模型（MongoDB `personal_workbench`）
 
-- `issue_cache`：任务大表，每 key 一文档（summary/type/status/statusCategory/priority/assignee/duedate/epicKey/sprintId）
+- `issue_cache`：任务大表，每 key 一文档（project/summary/type/status/statusCategory/priority/assignee/duedate/epicKey/sprintId），`project` 区分 SDCDIGI/SDCDN
 - `baselines`：基线快照（含每 issue 的 `statusCategory`）
 - `focus_tasks`：重点关注标记（`{key, note, createdAt}`）
 - `app_config`：`_id=jira`（JIRA 配置）、`_id=deepseek`（DeepSeek 配置）、`_id=issue_sync`（同步水位）
@@ -78,6 +80,6 @@ npm run dev                  # 默认 http://localhost:5173，/api 代理到 :80
 - ✅ 真实 JIRA 联调：Sprint 列表、当前周判定、29 条 issue 字段映射正常
 - ✅ DeepSeek 客户端单测：`httptest` 覆盖连通成功/401/API error/空 choices/错误 JSON、prompt 三段式与脱敏断言
 - ✅ 前端 `vue-tsc` 类型检查 + `vite build` 通过
-- ✅ MongoDB 端到端：配置保存、基线、核对、首页、885 条全量 + 12 条增量同步
+- ✅ MongoDB 端到端：配置保存、基线、核对、首页、885 条全量 + 12 条增量同步、双项目全量 1151 条（SDCDIGI 885 + SDCDN 266）
 - ⚠️ DeepSeek 真实周报生成待在「配置管理」页填 Key 后验证
 - ⚠️ WSL 内网路由：当前 WSL 未继承 Windows 企业准入路由，实时 JIRA 接口可能 502（大表快照功能不受影响）；重连准入后 `wsl --shutdown` 再重开 WSL
