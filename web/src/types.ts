@@ -63,3 +63,24 @@ export interface TestResult {
   displayName?: string
   error?: string
 }
+
+export interface AIConfig {
+  baseUrl: string
+  model: string
+  apiKeyMasked: string
+  configured: boolean
+}
+
+export interface TestAIResult {
+  ok: boolean
+  reply?: string
+  error?: string
+}
+
+export interface ReportResult {
+  report?: string
+  sprintName?: string
+  model?: string
+  error?: string
+  message?: string
+}

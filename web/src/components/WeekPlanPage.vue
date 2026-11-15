@@ -13,6 +13,10 @@ const loading = ref(false)
 const error = ref('')
 const hasBaseline = ref(false)
 const genBusy = ref(false)
+const report = ref('')
+const reportBusy = ref(false)
+const reportMsg = ref('')
+const reportModel = ref('')
 
 const currentSprint = computed(() => sprints.value.find(s => s.isCurrent) || sprints.value[0])
 const browseBase = computed(() => props.config?.browseUrl)
@@ -34,6 +38,8 @@ async function load() {
   if (selectedId.value == null) return
   loading.value = true
   error.value = ''
+  report.value = ''
+  reportMsg.value = ''
   try {
     const b = await apiClient.getBaseline(selectedId.value)
     hasBaseline.value = !!b
@@ -79,6 +85,39 @@ async function toggleFocus(key: string) {
     if (had) revert.add(key); else revert.delete(key)
     focusSet.value = revert
     error.value = '关注标记保存失败：' + e.message
+  }
+}
+
+async function genReport() {
+  if (selectedId.value == null) return
+  reportBusy.value = true
+  reportMsg.value = ''
+  report.value = ''
+  try {
+    const r = await apiClient.generateReport(selectedId.value)
+    if (r.error === 'no_baseline') {
+      reportMsg.value = '请先生成本周基线'
+    } else if (r.error === 'not_configured') {
+      reportMsg.value = '请先在「设置」页配置 DeepSeek'
+    } else if (r.error) {
+      reportMsg.value = '生成失败：' + r.error
+    } else {
+      report.value = r.report || ''
+      reportModel.value = r.model || ''
+    }
+  } catch (e: any) {
+    reportMsg.value = '生成失败：' + e.message
+  } finally {
+    reportBusy.value = false
+  }
+}
+
+async function copyReport() {
+  try {
+    await navigator.clipboard.writeText(report.value)
+    reportMsg.value = '已复制到剪贴板'
+  } catch {
+    reportMsg.value = '复制失败，请手动选择文本复制'
   }
 }
 
@@ -136,6 +175,9 @@ function movedOf(it: Issue | MovedIssue): string {
       <button :disabled="loading" @click="load" style="padding:7px 16px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer">
         {{ loading ? '刷新中…' : '刷新核对' }}
       </button>
+      <button :disabled="!hasBaseline || reportBusy" @click="genReport" style="padding:7px 16px;border:none;background:#7c3aed;color:#fff;border-radius:6px;cursor:pointer">
+        {{ reportBusy ? '生成中…' : '生成周报' }}
+      </button>
     </div>
 
     <div v-if="!hasBaseline" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;padding:10px 14px;border-radius:8px;margin-bottom:16px">
@@ -160,6 +202,17 @@ function movedOf(it: Issue | MovedIssue): string {
         <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.label==='逾期数' && Number(v.val)>0 ? '#b91c1c':'#1f2329'}">{{ v.val }}</div>
       </div>
     </div>
+
+    <section v-if="report || reportMsg || reportBusy" style="margin-bottom:22px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <h3 style="font-size:16px;margin:0">AI 周报<span v-if="reportModel" style="font-size:12px;color:#9ca3af;font-weight:400;margin-left:8px">{{ reportModel }}</span></h3>
+        <button v-if="report" @click="copyReport" style="padding:4px 12px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;border-radius:6px;cursor:pointer;font-size:12px">复制</button>
+      </div>
+      <pre v-if="report" style="white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #d8b4fe;border-radius:8px;padding:16px;font-size:13px;line-height:1.7;margin:10px 0 0">{{ report }}</pre>
+      <p v-if="reportBusy" style="color:#7c3aed;font-size:13px">DeepSeek 正在生成周报，请稍候…</p>
+      <p v-if="reportMsg && !report" :style="{fontSize:13,color:reportMsg.startsWith('已复制')?'#15803d':'#b45309'}">{{ reportMsg }}</p>
+      <p v-else-if="reportMsg" :style="{fontSize:12,color:'#9ca3af'}">{{ reportMsg }}</p>
+    </section>
 
     <section v-if="focusKeys.length" style="margin-bottom:22px">
       <h3 style="font-size:16px">★ 重点关注（{{ focusKeys.length }}）</h3>

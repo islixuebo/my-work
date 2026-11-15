@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, inject } from 'vue'
+import { ref, watch, inject, onMounted } from 'vue'
 import { apiClient } from '../api/client'
 import type { JiraConfig } from '../types'
 
@@ -11,6 +11,23 @@ const form = ref({ baseUrl: '', pat: '', browseBaseUrl: '' })
 const msg = ref('')
 const msgType = ref<'ok' | 'err'>('ok')
 const busy = ref(false)
+
+const aiForm = ref({ baseUrl: '', apiKey: '', model: '' })
+const aiMasked = ref('')
+const aiConfigured = ref(false)
+const aiMsg = ref('')
+const aiMsgType = ref<'ok' | 'err'>('ok')
+const aiBusy = ref(false)
+
+onMounted(async () => {
+  try {
+    const cfg = await apiClient.getAIConfig()
+    aiForm.value.baseUrl = cfg.baseUrl
+    aiForm.value.model = cfg.model
+    aiMasked.value = cfg.apiKeyMasked
+    aiConfigured.value = cfg.configured
+  } catch { /* ignore */ }
+})
 
 watch(
   () => props.config,
@@ -61,6 +78,41 @@ async function save() {
     busy.value = false
   }
 }
+
+function setAiMsg(text: string, type: 'ok' | 'err') {
+  aiMsg.value = text
+  aiMsgType.value = type
+}
+
+async function testAI() {
+  aiBusy.value = true
+  setAiMsg('', 'ok')
+  try {
+    const r = await apiClient.testAIConfig(aiForm.value)
+    if (r.ok) setAiMsg(`连接成功：模型回复「${(r.reply || '').slice(0, 60)}」`, 'ok')
+    else setAiMsg(`连接失败：${r.error || '未知错误'}`, 'err')
+  } catch (e: any) {
+    setAiMsg('连接失败：' + e.message, 'err')
+  } finally {
+    aiBusy.value = false
+  }
+}
+
+async function saveAI() {
+  aiBusy.value = true
+  setAiMsg('', 'ok')
+  try {
+    const cfg = await apiClient.updateAIConfig(aiForm.value)
+    aiForm.value.apiKey = ''
+    aiMasked.value = cfg.apiKeyMasked
+    aiConfigured.value = cfg.configured
+    setAiMsg('保存成功', 'ok')
+  } catch (e: any) {
+    setAiMsg('保存失败：' + e.message, 'err')
+  } finally {
+    aiBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -92,5 +144,35 @@ async function save() {
     </div>
 
     <p v-if="msg" :style="{marginTop:'16px',fontSize:14,color:msgType==='ok'?'#15803d':'#b91c1c'}">{{ msg }}</p>
+
+    <hr style="border:none;border-top:1px solid #e5e6eb;margin:28px 0" />
+
+    <h2>DeepSeek AI 配置</h2>
+    <p v-if="aiConfigured" style="color:#6b7280;font-size:13px">
+      当前 API Key：{{ aiMasked }}（密码框留空表示不修改）
+    </p>
+    <p v-else style="color:#b45309;font-size:13px">尚未配置 API Key，填写后可生成周报。</p>
+
+    <div style="display:flex;flex-direction:column;gap:14px;margin-top:20px">
+      <label style="font-size:14px">
+        API 地址
+        <input v-model="aiForm.baseUrl" placeholder="https://api.deepseek.com" style="display:block;width:100%;margin-top:6px;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px" />
+      </label>
+      <label style="font-size:14px">
+        API Key
+        <input v-model="aiForm.apiKey" type="password" placeholder="sk-...（留空保留原值）" style="display:block;width:100%;margin-top:6px;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px" />
+      </label>
+      <label style="font-size:14px">
+        模型
+        <input v-model="aiForm.model" placeholder="deepseek-chat" style="display:block;width:100%;margin-top:6px;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px" />
+      </label>
+    </div>
+
+    <div style="margin-top:22px;display:flex;gap:10px">
+      <button :disabled="aiBusy" @click="testAI" style="padding:8px 20px;border:1px solid #1a73e8;background:#fff;color:#1a73e8;border-radius:6px;cursor:pointer">测试连接</button>
+      <button :disabled="aiBusy" @click="saveAI" style="padding:8px 20px;border:none;background:#1a73e8;color:#fff;border-radius:6px;cursor:pointer">保存</button>
+    </div>
+
+    <p v-if="aiMsg" :style="{marginTop:'16px',fontSize:14,color:aiMsgType==='ok'?'#15803d':'#b91c1c'}">{{ aiMsg }}</p>
   </div>
 </template>

@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 
@@ -51,5 +51,31 @@ export const apiClient = {
     })
     return r.json() as Promise<TestResult>
   },
-  browseUrl: (key: string, browse?: string) => `${browse || BROWSE}/${key}`
+  browseUrl: (key: string, browse?: string) => `${browse || BROWSE}/${key}`,
+
+  getAIConfig: () => get<AIConfig>('/api/ai/config'),
+  updateAIConfig: async (body: { baseUrl?: string; apiKey?: string; model?: string }) => {
+    const r = await fetch('/api/ai/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as AIConfig & { ok: boolean }
+  },
+  testAIConfig: async (body: { baseUrl?: string; apiKey?: string; model?: string }) => {
+    const r = await fetch('/api/ai/config/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return r.json() as Promise<TestAIResult>
+  },
+  generateReport: async (sprintId: number) => {
+    const r = await fetch(`/api/sprints/${sprintId}/report`, { method: 'POST' })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as ReportResult
+  }
 }
