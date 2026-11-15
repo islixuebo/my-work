@@ -4,7 +4,9 @@ import { apiClient } from '../api/client'
 import type { Issue } from '../types'
 import MultiSelect from './MultiSelect.vue'
 import EditIssueDialog from './EditIssueDialog.vue'
+import DateRange from './DateRange.vue'
 import { useTableSort } from '../composables/useTableSort'
+import { useDateRange } from '../composables/useDateRange'
 
 const issues = ref<Issue[]>([])
 const loading = ref(false)
@@ -17,6 +19,7 @@ const onlyFocus = ref(false)
 const onlyUndone = ref(true)
 const searchText = ref('')
 const focusSet = ref<Set<string>>(new Set())
+const dateRange = useDateRange()
 
 const typeOptions = computed(() => [...new Set(issues.value.map(i => i.type))].filter(Boolean).sort())
 const statusOptions = computed(() => [...new Set(issues.value.map(i => i.status))].filter(Boolean).sort())
@@ -37,6 +40,7 @@ const filteredIssues = computed(() => issues.value.filter(i =>
   (!filterStatus.value.length || filterStatus.value.includes(i.status)) &&
   (!filterSystem.value.length || filterSystem.value.includes(i.system)) &&
   (!onlyFocus.value || focusSet.value.has(i.key)) &&
+  dateRange.inRange(i.deliveryDate || i.duedate) &&
   (!searchText.value || i.summary.toLowerCase().includes(searchText.value.toLowerCase()) || i.key.toLowerCase().includes(searchText.value.toLowerCase()))
 ))
 
@@ -72,13 +76,14 @@ function pct(r: number | null) {
   return r == null ? '-' : (r * 100).toFixed(0) + '%'
 }
 
-const hasFilter = computed(() => onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || filterSystem.value.length > 0 || onlyFocus.value || searchText.value)
+const hasFilter = computed(() => onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || filterSystem.value.length > 0 || onlyFocus.value || !!dateRange.startDate || !!dateRange.endDate || searchText.value)
 function clearFilters() {
   onlyUndone.value = true
   filterType.value = []
   filterStatus.value = []
   filterSystem.value = []
   onlyFocus.value = false
+  dateRange.clear()
   searchText.value = ''
 }
 
@@ -163,6 +168,7 @@ const columns = [
       <MultiSelect v-model="filterSystem" :options="systemOptions" placeholder="全部系统" />
       <MultiSelect v-model="filterType" :options="typeOptions" placeholder="全部类型" />
       <MultiSelect v-model="filterStatus" :options="statusOptions" placeholder="全部状态" />
+      <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
       <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
         <input type="checkbox" v-model="onlyUndone" />只看未完结
       </label>

@@ -3,6 +3,8 @@ import { ref, onMounted, computed } from 'vue'
 import { apiClient } from '../api/client'
 import type { Sprint, Issue, MovedIssue, ReconcileResult, JiraConfig } from '../types'
 import EditIssueDialog from './EditIssueDialog.vue'
+import DateRange from './DateRange.vue'
+import { useDateRange } from '../composables/useDateRange'
 
 const props = defineProps<{ config: JiraConfig | null }>()
 
@@ -18,6 +20,7 @@ const report = ref('')
 const reportBusy = ref(false)
 const reportMsg = ref('')
 const reportModel = ref('')
+const dateRange = useDateRange()
 
 const currentSprint = computed(() => sprints.value.find(s => s.isCurrent) || sprints.value[0])
 const browseBase = computed(() => props.config?.browseUrl)
@@ -139,19 +142,20 @@ function fmtDate(iso: string): string {
 const focusKeys = computed<Issue[]>(() => {
   if (!result.value) return []
   const all = [...result.value.completed, ...result.value.undone, ...result.value.added, ...result.value.overdue]
-  return all.filter(i => focusSet.value.has(i.key))
+  return all.filter(i => focusSet.value.has(i.key) && dateRange.inRange(i.duedate))
 })
 
 type Grp = { label: string; items: (Issue | MovedIssue)[] }
 const groups = computed<Grp[]>(() => {
   if (!result.value) return []
   const r = result.value
+  const f = (items: (Issue | MovedIssue)[]) => items.filter(i => dateRange.inRange((i as Issue).duedate || ''))
   return [
-    { label: '已完成', items: r.completed },
-    { label: '未完成', items: r.undone },
-    { label: '移走（原周→现周）', items: r.moved },
-    { label: '新增', items: r.added },
-    { label: '逾期', items: r.overdue }
+    { label: '已完成', items: f(r.completed) },
+    { label: '未完成', items: f(r.undone) },
+    { label: '移走（原周→现周）', items: f(r.moved) },
+    { label: '新增', items: f(r.added) },
+    { label: '逾期', items: f(r.overdue) }
   ]
 })
 
@@ -221,6 +225,9 @@ async function onEdited(updated: Issue | null) {
       <button :disabled="!hasBaseline || reportBusy" @click="genReport" style="padding:7px 16px;border:none;background:#7c3aed;color:#fff;border-radius:6px;cursor:pointer">
         {{ reportBusy ? '生成中…' : '生成周报' }}
       </button>
+      <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#6b7280">
+        截止日范围 <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
+      </span>
     </div>
 
     <div v-if="!hasBaseline" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;padding:10px 14px;border-radius:8px;margin-bottom:16px">

@@ -3,29 +3,48 @@ import { ref, computed, onMounted } from 'vue'
 import { apiClient } from '../api/client'
 import type { Issue } from '../types'
 import MultiSelect from './MultiSelect.vue'
+import DateRange from './DateRange.vue'
 import { useTableSort } from '../composables/useTableSort'
+import { useDateRange } from '../composables/useDateRange'
 
 const issues = ref<Issue[]>([])
 const user = ref('')
+const projectsName = ref<Record<string, string>>({})
 const loading = ref(false)
 const error = ref('')
 
+const filterProject = ref<string[]>([])
 const filterType = ref<string[]>([])
 const filterStatus = ref<string[]>([])
 const onlyUndone = ref(true)
 const onlyFocus = ref(false)
 const searchText = ref('')
 const focusSet = ref<Set<string>>(new Set())
+const dateRange = useDateRange()
 
+// 项目显示：中文名 (KEY)，无中文名时仅 KEY
+function projectLabel(key: string): string {
+  const name = projectsName.value[key]
+  if (!name || key === '未关联项目') return key
+  return `${name} (${key})`
+}
+const projectOptions = computed(() => [...new Set(issues.value.map(i => i.project || '未关联项目'))].sort().map(projectLabel))
 const typeOptions = computed(() => [...new Set(issues.value.map(i => i.type))].filter(Boolean).sort())
 const statusOptions = computed(() => [...new Set(issues.value.map(i => i.status))].filter(Boolean).sort())
 const undoneCount = computed(() => issues.value.filter(i => i.statusCategory !== 'done').length)
 
+// 展示日期：数字化需求（SDCDN）用交付日（缺失回退截止日），其他项目用截止日
+function dateOf(i: Issue): string {
+  return i.project === 'SDCDN' ? (i.deliveryDate || i.duedate || '') : (i.duedate || '')
+}
+
 const filteredIssues = computed(() => issues.value.filter(i =>
+  (!filterProject.value.length || filterProject.value.includes(projectLabel(i.project || '未关联项目'))) &&
   (!onlyUndone.value || i.statusCategory !== 'done') &&
   (!filterType.value.length || filterType.value.includes(i.type)) &&
   (!filterStatus.value.length || filterStatus.value.includes(i.status)) &&
   (!onlyFocus.value || focusSet.value.has(i.key)) &&
+  dateRange.inRange(dateOf(i)) &&
   (!searchText.value || i.summary.toLowerCase().includes(searchText.value.toLowerCase()) || i.key.toLowerCase().includes(searchText.value.toLowerCase()))
 ))
 
@@ -45,14 +64,29 @@ const projectGroups = computed(() => {
   return [...m.entries()].sort((a, b) => b[1].length - a[1].length)
 })
 
-const projectName: Record<string, string> = { SDCDIGI: '数字化项目', SDCDN: '数字化需求' }
+// 顶部 KPI：总数/已完成/未完结/逾期/完成率，逾期按展示日期（SDCDN 交付日，其他截止日）
+const today = new Date().toISOString().slice(0, 10)
+const kpi = computed(() => {
+  const all = issues.value
+  const done = all.filter(i => i.statusCategory === 'done').length
+  const overdue = all.filter(i => {
+    const d = dateOf(i)
+    return i.statusCategory !== 'done' && d && d < today
+  }).length
+  return { total: all.length, done, undone: all.length - done, overdue, rate: all.length ? done / all.length : null }
+})
+function pct(r: number | null) {
+  return r == null ? '-' : (r * 100).toFixed(0) + '%'
+}
 
-const hasFilter = computed(() => onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || searchText.value)
+const hasFilter = computed(() => onlyUndone.value !== true || filterProject.value.length > 0 || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!dateRange.startDate || !!dateRange.endDate || searchText.value)
 function clearFilters() {
   onlyUndone.value = true
+  filterProject.value = []
   filterType.value = []
   filterStatus.value = []
   onlyFocus.value = false
+  dateRange.clear()
   searchText.value = ''
 }
 
@@ -81,6 +115,7 @@ async function load() {
     try { focusSet.value = new Set(await apiClient.listFocus()) } catch { /* ignore */ }
     const r = await apiClient.getMyIssues()
     user.value = r.user
+    projectsName.value = r.projects || {}
     issues.value = r.issues
   } catch (e: any) {
     error.value = e.message
@@ -97,7 +132,7 @@ const columns = [
   { k: 'type', t: '类型', w: 90 },
   { k: 'status', t: '状态', w: 130 },
   { k: 'epicKey', t: 'Epic', w: 110 },
-  { k: 'duedate', t: '截止日', w: 100 },
+  { k: 'duedate', t: '日期', w: 100 },
   { k: 'focus', t: '关注', w: 56 },
 ]
 </script>
@@ -105,6 +140,23 @@ const columns = [
 <template>
   <div style="padding:20px 24px">
     <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:16px">
+      <div
+        v-for="(v, k) in [
+          { label:'任务总数', val: kpi.total, red:false },
+          { label:'已完成', val: kpi.done, red:false },
+          { label:'未完结', val: kpi.undone, red:false },
+          { label:'逾期', val: kpi.overdue, red:kpi.overdue>0 },
+          { label:'完成率', val: pct(kpi.rate), red:false }
+        ]"
+        :key="k"
+        :style="{background: v.red ? '#fff0f0' : '#fff', border:'1px solid ' + (v.red ? '#fecaca' : '#e5e6eb'), borderRadius:10, padding:'14px 16px'}"
+      >
+        <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
+        <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.red ? '#b91c1c' : '#1f2329'}">{{ v.val }}</div>
+      </div>
+    </div>
 
     <h2 style="margin-top:0;font-size:20px">我的任务</h2>
     <div style="color:#6b7280;font-size:14px;margin-bottom:16px">
@@ -115,8 +167,10 @@ const columns = [
     </div>
 
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px 14px">
+      <MultiSelect v-model="filterProject" :options="projectOptions" placeholder="全部项目" />
       <MultiSelect v-model="filterType" :options="typeOptions" placeholder="全部类型" />
       <MultiSelect v-model="filterStatus" :options="statusOptions" placeholder="全部状态" />
+      <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
       <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
         <input type="checkbox" v-model="onlyUndone" />只看未完结
       </label>
@@ -135,7 +189,7 @@ const columns = [
       {{ loading ? '加载中…' : '当前无匹配任务。' }}
     </div>
     <div v-for="[project, items] in projectGroups" :key="project" style="margin-bottom:18px">
-      <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8">{{ projectName[project] || project }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ items.length }} 条</span></h3>
+      <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8">{{ projectLabel(project) }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ items.length }} 条</span></h3>
       <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;table-layout:fixed">
         <colgroup>
           <col v-for="col in columns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
@@ -157,7 +211,7 @@ const columns = [
               <span :style="{color: it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ it.status }}</span>
             </td>
             <td :title="it.epicKey || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.epicKey || '-' }}</td>
-            <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
+            <td :title="dateOf(it) || '-'" style="padding:8px 10px;white-space:nowrap">{{ dateOf(it) || '-' }}</td>
             <td style="padding:8px 10px;text-align:center">
               <button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
                 {{ focusSet.has(it.key) ? '★' : '☆' }}

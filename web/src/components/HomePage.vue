@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { apiClient } from '../api/client'
 import type { HomeSummary, Issue } from '../types'
 import EditIssueDialog from './EditIssueDialog.vue'
+import DateRange from './DateRange.vue'
+import { useDateRange } from '../composables/useDateRange'
 
 const emit = defineEmits(['focusChanged'])
 
 const summary = ref<HomeSummary | null>(null)
 const loading = ref(false)
 const error = ref('')
+const dateRange = useDateRange()
 
 async function load() {
   loading.value = true
@@ -61,6 +64,10 @@ function onEdited(updated: Issue | null) {
   if (idx >= 0) summary.value.relatedTasks[idx] = { ...summary.value.relatedTasks[idx], ...updated }
 }
 
+// 两张表按截止日做时间范围过滤（KPI 为本周基线统计，不随范围过滤）
+const relatedRows = computed(() => (summary.value?.relatedTasks ?? []).filter(t => dateRange.inRange(t.duedate)))
+const focusRows = computed(() => (summary.value?.focusTasks ?? []).filter(t => dateRange.inRange(t.duedate)))
+
 const relatedColumns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'project', t: '项目', w: 90 },
@@ -86,9 +93,14 @@ const focusColumns = [
 
     <h2 style="margin-top:0;font-size:20px">首页总览</h2>
 
-    <div v-if="summary?.currentSprint" style="color:#6b7280;font-size:14px;margin-bottom:16px">
-      当前周：<b style="color:#1f2329">{{ summary.currentSprint.name }}</b>
-      （{{ fmtDate(summary.currentSprint.startDate) }} ~ {{ fmtDate(summary.currentSprint.endDate) }}）
+    <div v-if="summary?.currentSprint" style="color:#6b7280;font-size:14px;margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <span>
+        当前周：<b style="color:#1f2329">{{ summary.currentSprint.name }}</b>
+        （{{ fmtDate(summary.currentSprint.startDate) }} ~ {{ fmtDate(summary.currentSprint.endDate) }}）
+      </span>
+      <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#6b7280">
+        截止日范围 <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
+      </span>
     </div>
 
     <div v-if="summary?.kpi" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:24px">
@@ -112,8 +124,8 @@ const focusColumns = [
     </div>
 
     <section style="margin-bottom:24px">
-      <h3 style="font-size:16px">📋 与我相关（{{ summary?.relatedTasks?.length ?? 0 }}）<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:6px">按「配置管理 → 与我相关」的配置聚合</span></h3>
-      <div v-if="!summary?.relatedTasks?.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
+      <h3 style="font-size:16px">📋 与我相关（{{ relatedRows.length }}）<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:6px">按「配置管理 → 与我相关」的配置聚合</span></h3>
+      <div v-if="!relatedRows.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
         暂无相关任务。去「配置管理」配置各项目的状态/报告人/经办人条件。
       </div>
       <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #bfdbfe;border-radius:8px;overflow:hidden;table-layout:fixed">
@@ -126,7 +138,7 @@ const focusColumns = [
           </tr>
         </thead>
         <tbody>
-          <tr v-for="t in summary!.relatedTasks" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
+          <tr v-for="t in relatedRows" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
             <td :title="t.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
             </td>
@@ -146,8 +158,8 @@ const focusColumns = [
     </section>
 
     <section>
-      <h3 style="font-size:16px">★ 重点关注（{{ summary?.focusCount ?? 0 }}）</h3>
-      <div v-if="!summary?.focusCount" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
+      <h3 style="font-size:16px">★ 重点关注（{{ focusRows.length }}）</h3>
+      <div v-if="!focusRows.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
         暂无重点关注任务。去「周计划」页给任务打 ★，这里会聚合展示实时状态。
       </div>
       <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #fcd34d;border-radius:8px;overflow:hidden;table-layout:fixed">
@@ -160,7 +172,7 @@ const focusColumns = [
           </tr>
         </thead>
         <tbody>
-          <tr v-for="t in summary!.focusTasks" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
+          <tr v-for="t in focusRows" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
             <td :title="t.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
             </td>

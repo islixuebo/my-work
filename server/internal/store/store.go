@@ -309,6 +309,24 @@ func (s *Store) GetIssuesByUser(ctx context.Context, user string) ([]IssueDoc, e
 	return docs, nil
 }
 
+// GetProjectsMap / SaveProjectsMap：项目 key→中文名 缓存（_id=projects），JIRA 不可用时兜底。
+func (s *Store) GetProjectsMap(ctx context.Context) (map[string]string, error) {
+	var doc struct {
+		Projects map[string]string `bson:"projects"`
+	}
+	err := s.jiraConfig.FindOne(ctx, bson.M{"_id": "projects"}).Decode(&doc)
+	if err == mongo.ErrNoDocuments {
+		return nil, nil
+	}
+	return doc.Projects, err
+}
+
+func (s *Store) SaveProjectsMap(ctx context.Context, projects map[string]string) error {
+	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "projects"},
+		bson.M{"$set": bson.M{"projects": projects}}, options.Update().SetUpsert(true))
+	return err
+}
+
 // GetMyselfName / SaveMyselfName：当前用户 displayName 缓存（_id=myself），JIRA 不可用时兜底。
 func (s *Store) GetMyselfName(ctx context.Context) (string, error) {
 	var doc struct {

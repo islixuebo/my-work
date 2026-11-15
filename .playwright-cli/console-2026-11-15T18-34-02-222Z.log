@@ -1,0 +1,8 @@
+[  787104ms] [WARNING] [Vue warn]: Invalid prop: type check failed for prop "start". Expected String with value "[object Object]", got Object  
+  at <DateRange start=Ref< "" > onUpdate:start=fn end=Ref< "" >  ... > 
+  at <HomePage key=0 > 
+  at <App> @ http://localhost:5173/node_modules/.vite/deps/vue.js?v=b87e1668:2306
+[  787104ms] [WARNING] [Vue warn]: Invalid prop: type check failed for prop "end". Expected String with value "[object Object]", got Object  
+  at <DateRange start=Ref< "" > onUpdate:start=fn end=Ref< "" >  ... > 
+  at <HomePage key=0 > 
+  at <App> @ http://localhost:5173/node_modules/.vite/deps/vue.js?v=b87e1668:2306

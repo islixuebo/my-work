@@ -631,7 +631,45 @@ func (h *Handler) ListMyIssues(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"user": user, "issues": issueOut(docs)})
+	// 项目 key→中文名：实时拉取并缓存，JIRA 不可达时用缓存兜底
+	projects := map[string]string{}
+	if ps, err := h.jc.ListProjects(); err == nil {
+		for _, p := range ps {
+			projects[p.Key] = p.Name
+		}
+		_ = h.st.SaveProjectsMap(ctx, projects)
+	} else if cached, e := h.st.GetProjectsMap(ctx); e == nil && cached != nil {
+		projects = cached
+	}
+	c.JSON(http.StatusOK, gin.H{"user": user, "issues": issueOut(docs), "projects": projects})
+}
+
+// ListJiraPriorities JIRA 优先级列表（编辑弹窗下拉用）。
+func (h *Handler) ListJiraPriorities(c *gin.Context) {
+	ps, err := h.jc.ListPriorities()
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	out := make([]gin.H, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, gin.H{"id": p.ID, "name": p.Name})
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// ListAssignableUsers 任务可分配的用户（经办人选择用，支持 q 搜索过滤）。
+func (h *Handler) ListAssignableUsers(c *gin.Context) {
+	users, err := h.jc.AssignableUsers(c.Param("key"), c.Query("q"))
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	out := make([]gin.H, 0, len(users))
+	for _, u := range users {
+		out = append(out, gin.H{"name": u.Name, "displayName": u.DisplayName})
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // GetIssueTransitions 返回任务可用的状态流转（前端编辑状态下拉）。
@@ -786,6 +824,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/my-issues", h.ListMyIssues)
 	r.GET("/api/requirements", h.ListRequirements)
 	r.GET("/api/issues/:key/transitions", h.GetIssueTransitions)
+	r.GET("/api/issues/:key/assignees", h.ListAssignableUsers)
+	r.GET("/api/jira/priorities", h.ListJiraPriorities)
 	r.PUT("/api/issues/:key", h.UpdateIssue)
 	r.GET("/api/digital-projects", h.ListDigitalProjects)
 	r.GET("/api/home/summary", h.HomeSummary)

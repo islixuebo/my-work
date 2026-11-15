@@ -26,6 +26,8 @@ export const apiClient = {
   getRequirements: () => get<Issue[]>('/api/requirements'),
   getDigitalProjects: () => get<Issue[]>('/api/digital-projects'),
   getTransitions: (key: string) => get<TransitionInfo[]>(`/api/issues/${encodeURIComponent(key)}/transitions`),
+  getJiraPriorities: () => get<{ id: string; name: string }[]>('/api/jira/priorities'),
+  getAssignableUsers: (key: string, q = '') => get<{ name: string; displayName: string }[]>(`/api/issues/${encodeURIComponent(key)}/assignees?q=${encodeURIComponent(q)}`),
   updateIssue: async (key: string, body: Partial<{ summary: string; priority: string; assignee: string; duedate: string; description: string; status: string }>) => {
     const r = await fetch(`/api/issues/${encodeURIComponent(key)}`, {
       method: 'PUT',
@@ -36,7 +38,7 @@ export const apiClient = {
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { ok: boolean; issue: Issue | null; message?: string }
   },
-  getMyIssues: () => get<{ user: string; issues: Issue[] }>('/api/my-issues'),
+  getMyIssues: () => get<{ user: string; issues: Issue[]; projects: Record<string, string> }>('/api/my-issues'),
   getBaseline: (id: number) => get<any>(`/api/sprints/${id}/baseline`),
   createBaseline: async (id: number) => {
     const r = await fetch(`/api/sprints/${id}/baseline`, { method: 'POST' })

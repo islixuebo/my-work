@@ -3,6 +3,12 @@ import { ref, watch } from 'vue'
 import { apiClient } from '../api/client'
 import type { Issue, TransitionInfo } from '../types'
 
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+function debounce(fn: () => void, ms: number) {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(fn, ms)
+}
+
 const props = defineProps<{ issue: Issue | null }>()
 const emit = defineEmits<{ closed: [updated: Issue | null] }>()
 
@@ -11,6 +17,11 @@ const busy = ref(false)
 const error = ref('')
 const done = ref(false)
 const transitions = ref<TransitionInfo[]>([])
+const priorities = ref<{ id: string; name: string }[]>([])
+const assignees = ref<{ name: string; displayName: string }[]>([])
+
+// 优先级是全局列表，跨打开缓存避免重复请求
+let prioritiesCache: { id: string; name: string }[] | null = null
 
 const form = ref({
   summary: '',
@@ -25,6 +36,7 @@ watch(() => props.issue, async (i) => {
   error.value = ''
   done.value = false
   transitions.value = []
+  assignees.value = []
   if (i) {
     form.value = {
       summary: i.summary,
@@ -33,9 +45,34 @@ watch(() => props.issue, async (i) => {
       duedate: i.duedate || '',
       priority: i.priority || ''
     }
-    try { transitions.value = await apiClient.getTransitions(i.key) } catch { /* 状态下拉不可用时仅编辑字段 */ }
+    try { transitions.value = await apiClient.getTransitions(i.key) } catch { /* 失败降级：仅当前状态 */ }
+    if (prioritiesCache) priorities.value = prioritiesCache
+    else {
+      try { priorities.value = prioritiesCache = await apiClient.getJiraPriorities() } catch { /* 降级文本输入 */ }
+    }
+    try { assignees.value = await apiClient.getAssignableUsers(i.key) } catch { /* 降级文本输入 */ }
   }
 })
+
+const assigneeFocused = ref(false)
+const assigneeSearching = ref(false)
+function searchAssignee() {
+  debounce(async () => {
+    if (!props.issue) return
+    assigneeSearching.value = true
+    try {
+      assignees.value = await apiClient.getAssignableUsers(props.issue.key, form.value.assignee.trim())
+    } catch { /* 保留原列表 */ }
+    assigneeSearching.value = false
+  }, 350)
+}
+function pickAssignee(displayName: string) {
+  form.value.assignee = displayName
+  assigneeFocused.value = false
+}
+function onAssigneeBlur() {
+  setTimeout(() => { assigneeFocused.value = false }, 150)
+}
 
 const dirty = ref(false)
 watch(form, () => { dirty.value = true }, { deep: true })
@@ -104,7 +141,7 @@ function close(updated: Issue | null) {
               <input v-model="form.summary" class="inp" />
             </div>
             <div class="row">
-              <label>状态流转</label>
+              <label>状态流转（JIRA 可用流转）</label>
               <select v-model="form.status" class="inp">
                 <option :value="issue?.status || ''">{{ issue?.status || '当前状态' }}</option>
                 <option v-for="t in transitions" :key="t.id" :value="t.toStatus">
@@ -114,12 +151,33 @@ function close(updated: Issue | null) {
               <p v-if="statusChanged()" class="hint warn">状态将流转为「{{ form.status }}」</p>
             </div>
             <div class="row">
-              <label>优先级</label>
-              <input v-model="form.priority" class="inp" />
+              <label>优先级（JIRA 选项）</label>
+              <select v-if="priorities.length" v-model="form.priority" class="inp">
+                <option v-if="!priorities.some(p => p.name === form.priority)" :value="form.priority">{{ form.priority || '—' }}</option>
+                <option v-for="p in priorities" :key="p.id" :value="p.name">{{ p.name }}</option>
+              </select>
+              <input v-else v-model="form.priority" class="inp" />
             </div>
-            <div class="row">
-              <label>经办人</label>
-              <input v-model="form.assignee" class="inp" placeholder="显示名，如：李雪波" />
+            <div class="row" style="position:relative">
+              <label>经办人（输入即搜 JIRA 用户）</label>
+              <input
+                v-model="form.assignee"
+                class="inp"
+                placeholder="输入名字搜索，如：李雪波"
+                @input="searchAssignee(); assigneeFocused = true"
+                @focus="assigneeFocused = assignees.length > 0"
+                @blur="onAssigneeBlur()"
+              />
+              <span v-if="assigneeSearching" class="searching">搜索中…</span>
+              <div v-if="assigneeFocused && assignees.length" class="sug">
+                <div
+                  v-for="u in assignees"
+                  :key="u.name"
+                  class="sugItem"
+                  @mousedown.prevent="pickAssignee(u.displayName)"
+                >{{ u.displayName }}<span class="sugName">{{ u.name }}</span></div>
+                <div v-if="!assignees.length && form.assignee.trim()" class="sugItem none">无匹配用户</div>
+              </div>
             </div>
             <div class="row">
               <label>截止日</label>
@@ -197,6 +255,21 @@ function close(updated: Issue | null) {
 .inp:focus { outline: none; border-color: #1a73e8; box-shadow: 0 0 0 3px rgba(26, 115, 232, .12); }
 .hint { margin: 5px 0 0; font-size: 12px; }
 .hint.warn { color: #b45309; }
+
+.searching { position: absolute; right: 10px; bottom: 12px; font-size: 11px; color: #9ca3af; }
+.sug {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 30;
+  margin-top: 4px; background: #fff; border: 1px solid #e5e6eb; border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .15);
+  max-height: 220px; overflow: auto;
+}
+.sugItem {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 7px 12px; font-size: 13px; color: #1f2329; cursor: pointer;
+}
+.sugItem:hover { background: #f0f6ff; }
+.sugItem.none { color: #9ca3af; cursor: default; }
+.sugName { font-size: 11px; color: #9ca3af; }
 
 .ok {
   grid-column: 1 / -1; display: flex; align-items: center; gap: 10px;

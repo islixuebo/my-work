@@ -204,6 +204,52 @@ func (c *Client) UpdateFields(key string, fields map[string]any) error {
 	return err
 }
 
+// ListPriorities JIRA 全局优先级列表（编辑下拉用）。
+func (c *Client) ListPriorities() ([]Priority, error) {
+	b, err := c.do("/rest/api/2/priority", url.Values{})
+	if err != nil {
+		return nil, err
+	}
+	var ps []Priority
+	if json.Unmarshal(b, &ps) != nil {
+		return nil, err
+	}
+	return ps, nil
+}
+
+// Priority 是 JIRA 优先级。
+type Priority struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// AssignableUsers 返回任务可分配的用户（经办人选择用）。
+// JIRA Server 该接口不支持 startAt 分页（每页返回相同结果），改用 username 前端搜索过滤：
+// query 为空返回前 100 个，非空时由 JIRA 服务端模糊过滤。
+func (c *Client) AssignableUsers(issueKey, query string) ([]AssigneeOption, error) {
+	q := url.Values{}
+	q.Set("issueKey", issueKey)
+	q.Set("maxResults", "100")
+	if query != "" {
+		q.Set("username", query)
+	}
+	b, err := c.do("/rest/api/2/user/assignable/search", q)
+	if err != nil {
+		return nil, err
+	}
+	var users []AssigneeOption
+	if json.Unmarshal(b, &users) != nil {
+		return nil, err
+	}
+	return users, nil
+}
+
+// AssigneeOption 是经办人下拉选项。
+type AssigneeOption struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+}
+
 // FindUserName 按显示名搜用户，返回账号 name（assignee 更新需要账号而非显示名）。
 func (c *Client) FindUserName(displayName string) (string, error) {
 	q := url.Values{}
