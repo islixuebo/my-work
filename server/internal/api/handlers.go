@@ -504,23 +504,23 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 		}
 	}
 
-	// 重点关注任务实时详情（JQL 批量查；失败降级为空列表）
+	// 重点关注任务详情：直接引用任务大表（快照），不再实时调 JIRA
 	focusTasks := []gin.H{}
 	if keys, _ := h.st.FocusKeys(context.Background()); len(keys) > 0 {
-		if issues, err := h.jc.IssuesByKeys(keys); err == nil {
+		if docs, err := h.st.GetIssuesByKeys(context.Background(), keys); err == nil {
 			ty, tm, td := time.Now().Date()
 			today := time.Date(ty, tm, td, 0, 0, 0, 0, time.UTC)
-			for _, i := range issues {
+			for _, d := range docs {
 				overdue := false
-				if i.Duedate != "" && len(i.Duedate) >= 10 && i.StatusCategory != "done" {
-					if d, e := time.Parse("2006-01-02", i.Duedate[:10]); e == nil {
-						overdue = d.Before(today)
+				if d.Duedate != "" && len(d.Duedate) >= 10 && d.StatusCategory != "done" {
+					if dd, e := time.Parse("2006-01-02", d.Duedate[:10]); e == nil {
+						overdue = dd.Before(today)
 					}
 				}
 				focusTasks = append(focusTasks, gin.H{
-					"key": i.Key, "summary": i.Summary, "status": i.Status,
-					"statusCategory": i.StatusCategory, "duedate": i.Duedate,
-					"overdue": overdue, "sprintId": i.SprintID,
+					"key": d.Key, "summary": d.Summary, "status": d.Status,
+					"statusCategory": d.StatusCategory, "duedate": d.Duedate,
+					"overdue": overdue, "sprintId": d.SprintID,
 				})
 			}
 		}

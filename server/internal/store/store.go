@@ -73,7 +73,7 @@ func New(uri string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	db := cli.Database("jira_panel")
+	db := cli.Database("工作台")
 	s := &Store{
 		baselines:  db.Collection("baselines"),
 		focus:      db.Collection("focus_tasks"),
@@ -207,6 +207,22 @@ func (s *Store) UpsertIssues(ctx context.Context, docs []IssueDoc) error {
 // GetIssuesBySprint 返回快照中属于某 Sprint 的全部任务。
 func (s *Store) GetIssuesBySprint(ctx context.Context, sprintID int) ([]IssueDoc, error) {
 	cur, err := s.issueCache.Find(ctx, bson.M{"sprintId": sprintID})
+	if err != nil {
+		return nil, err
+	}
+	var docs []IssueDoc
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	return docs, nil
+}
+
+// GetIssuesByKeys 按 key 批量取快照任务（重点关注详情等场景）。
+func (s *Store) GetIssuesByKeys(ctx context.Context, keys []string) ([]IssueDoc, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	cur, err := s.issueCache.Find(ctx, bson.M{"_id": bson.M{"$in": keys}})
 	if err != nil {
 		return nil, err
 	}
