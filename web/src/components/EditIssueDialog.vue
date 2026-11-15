@@ -19,6 +19,7 @@ const done = ref(false)
 const transitions = ref<TransitionInfo[]>([])
 const priorities = ref<{ id: string; name: string }[]>([])
 const assignees = ref<{ name: string; displayName: string }[]>([])
+const detail = ref<any>(null)
 
 // 优先级是全局列表，跨打开缓存避免重复请求
 let prioritiesCache: { id: string; name: string }[] | null = null
@@ -37,6 +38,7 @@ watch(() => props.issue, async (i) => {
   done.value = false
   transitions.value = []
   assignees.value = []
+  detail.value = null
   if (i) {
     form.value = {
       summary: i.summary,
@@ -45,6 +47,8 @@ watch(() => props.issue, async (i) => {
       duedate: i.duedate || '',
       priority: i.priority || ''
     }
+    // 详情（读大表，含 raw 提取的创建/更新/描述）
+    try { detail.value = await apiClient.getIssue(i.key) } catch { /* 详情缺失不阻塞编辑 */ }
     try { transitions.value = await apiClient.getTransitions(i.key) } catch { /* 失败降级：仅当前状态 */ }
     if (prioritiesCache) priorities.value = prioritiesCache
     else {
@@ -54,31 +58,18 @@ watch(() => props.issue, async (i) => {
   }
 })
 
-const assigneeFocused = ref(false)
-const assigneeSearching = ref(false)
-function searchAssignee() {
-  debounce(async () => {
-    if (!props.issue) return
-    assigneeSearching.value = true
-    try {
-      assignees.value = await apiClient.getAssignableUsers(props.issue.key, form.value.assignee.trim())
-    } catch { /* 保留原列表 */ }
-    assigneeSearching.value = false
-  }, 350)
-}
-function pickAssignee(displayName: string) {
-  form.value.assignee = displayName
-  assigneeFocused.value = false
-}
-function onAssigneeBlur() {
-  setTimeout(() => { assigneeFocused.value = false }, 150)
-}
-
 const dirty = ref(false)
 watch(form, () => { dirty.value = true }, { deep: true })
 
 function statusChanged(): boolean {
   return form.value.status !== (props.issue?.status || '')
+}
+
+function fmtTs(s: string): string {
+  if (!s) return '-'
+  // JIRA Server: 2026-10-17T16:06:34.000+0800 → 2026-10-17 16:06
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/)
+  return m ? `${m[1]} ${m[2]}` : s
 }
 
 async function save() {
@@ -116,6 +107,26 @@ function close(updated: Issue | null) {
   open.value = false
   emit('closed', updated)
 }
+
+const assigneeFocused = ref(false)
+const assigneeSearching = ref(false)
+function searchAssignee() {
+  debounce(async () => {
+    if (!props.issue) return
+    assigneeSearching.value = true
+    try {
+      assignees.value = await apiClient.getAssignableUsers(props.issue.key, form.value.assignee.trim())
+    } catch { /* 保留原列表 */ }
+    assigneeSearching.value = false
+  }, 350)
+}
+function pickAssignee(displayName: string) {
+  form.value.assignee = displayName
+  assigneeFocused.value = false
+}
+function onAssigneeBlur() {
+  setTimeout(() => { assigneeFocused.value = false }, 150)
+}
 </script>
 
 <template>
@@ -126,7 +137,7 @@ function close(updated: Issue | null) {
           <div style="display:flex;align-items:center;gap:10px;min-width:0">
             <span class="icon">✎</span>
             <div style="min-width:0">
-              <div class="title">编辑任务</div>
+              <div class="title">任务详情</div>
               <a v-if="issue" class="key" :href="apiClient.browseUrl(issue.key)" target="_blank">{{ issue.key }}</a>
             </div>
           </div>
@@ -135,6 +146,24 @@ function close(updated: Issue | null) {
         </div>
 
         <div class="body">
+          <!-- 详情信息（读大表） -->
+          <div v-if="detail" class="detail">
+            <div class="facts">
+              <div class="fact"><span class="fk">类型</span><span class="fv">{{ detail.type || '-' }}</span></div>
+              <div class="fact"><span class="fk">系统</span><span class="fv">{{ detail.system || '-' }}</span></div>
+              <div class="fact"><span class="fk">所属项目</span><span class="fv">{{ detail.epicKey || detail.project }}</span></div>
+              <div class="fact"><span class="fk">报告人</span><span class="fv">{{ detail.reporter || '-' }}</span></div>
+              <div class="fact"><span class="fk">创建</span><span class="fv">{{ detail.creator || '-' }} · {{ fmtTs(detail.created) }}</span></div>
+              <div class="fact"><span class="fk">更新</span><span class="fv">{{ fmtTs(detail.updated) }}</span></div>
+            </div>
+            <div v-if="detail.description" class="desc">
+              <div class="fk" style="margin-bottom:4px">描述</div>
+              <div class="descText">{{ detail.description }}</div>
+            </div>
+          </div>
+
+          <div class="sep">编辑 <span class="sepTip">以下改动保存后反传 JIRA</span></div>
+
           <template v-if="!done">
             <div class="row full">
               <label>标题</label>
@@ -213,15 +242,16 @@ function close(updated: Issue | null) {
   display: flex; align-items: center; justify-content: center;
 }
 .dialog {
-  width: 520px; max-width: 94vw; max-height: 86vh; overflow: auto;
+  width: 560px; max-width: 94vw; height: min(86vh, 720px);
   background: #fff; border-radius: 14px;
   box-shadow: 0 12px 40px rgba(15, 23, 42, .28);
   animation: pop .16s ease;
+  display: flex; flex-direction: column; overflow: hidden;
 }
 @keyframes pop { from { transform: scale(.96); opacity: .6; } to { transform: scale(1); opacity: 1; } }
 
 .head {
-  display: flex; align-items: center; gap: 12px;
+  display: flex; align-items: center; gap: 12px; flex-shrink: 0;
   padding: 14px 20px; border-bottom: 1px solid #eef0f3; background: #f8fafc;
 }
 .icon {
@@ -242,7 +272,7 @@ function close(updated: Issue | null) {
 }
 .x:hover { background: #eef0f3; color: #374151; }
 
-.body { padding: 18px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.body { flex: 1; overflow: auto; padding: 16px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-content: start; }
 .row { display: flex; flex-direction: column; }
 .row.full { grid-column: 1 / -1; }
 .row label { font-size: 12px; color: #6b7280; margin-bottom: 5px; }
@@ -256,12 +286,31 @@ function close(updated: Issue | null) {
 .hint { margin: 5px 0 0; font-size: 12px; }
 .hint.warn { color: #b45309; }
 
+/* 详情信息区 */
+.detail { grid-column: 1 / -1; background: #f8fafc; border: 1px solid #eef0f3; border-radius: 10px; padding: 14px 16px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; }
+.fact { display: flex; gap: 8px; font-size: 13px; min-width: 0; }
+.fk { color: #6b7280; flex-shrink: 0; }
+.fv { color: #1f2329; word-break: break-all; }
+.desc { margin-top: 10px; }
+.descText {
+  white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.6;
+  color: #374151; background: #fff; border: 1px solid #eef0f3; border-radius: 8px; padding: 10px 12px;
+  max-height: 140px; overflow: auto;
+}
+
+.sep {
+  grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px;
+  font-size: 13px; font-weight: 600; color: #1a73e8; margin-top: 2px;
+}
+.sepTip { font-size: 12px; font-weight: 400; color: #9ca3af; }
+
 .searching { position: absolute; right: 10px; bottom: 12px; font-size: 11px; color: #9ca3af; }
 .sug {
   position: absolute; top: 100%; left: 0; right: 0; z-index: 30;
   margin-top: 4px; background: #fff; border: 1px solid #e5e6eb; border-radius: 8px;
   box-shadow: 0 6px 20px rgba(15, 23, 42, .15);
-  max-height: 220px; overflow: auto;
+  max-height: 200px; overflow: auto;
 }
 .sugItem {
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -288,7 +337,7 @@ function close(updated: Issue | null) {
 }
 
 .foot {
-  display: flex; justify-content: flex-end; gap: 10px;
+  display: flex; justify-content: flex-end; gap: 10px; flex-shrink: 0;
   padding: 14px 20px; border-top: 1px solid #eef0f3; background: #fafbfc;
 }
 .btn { padding: 8px 18px; border-radius: 8px; cursor: pointer; font-size: 13px; }

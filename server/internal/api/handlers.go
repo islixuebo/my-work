@@ -672,6 +672,46 @@ func (h *Handler) ListAssignableUsers(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+// GetIssue 返回任务详情（读大表 + raw 提取关键元数据）。
+func (h *Handler) GetIssue(c *gin.Context) {
+	key := c.Param("key")
+	docs, err := h.st.GetIssuesByKeys(context.Background(), []string{key})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if len(docs) == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "任务不在本地快照中，请先同步"})
+		return
+	}
+	d := docs[0]
+	created, updated, creator, desc := "", "", "", ""
+	if d.Raw != nil {
+		if v, ok := d.Raw["created"].(string); ok {
+			created = v
+		}
+		if v, ok := d.Raw["updated"].(string); ok {
+			updated = v
+		}
+		if c2, ok := d.Raw["creator"].(map[string]any); ok {
+			creator, _ = c2["displayName"].(string)
+		}
+		if v, ok := d.Raw["description"].(string); ok {
+			if len(v) > 800 {
+				v = v[:800] + "……（截断）"
+			}
+			desc = v
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"key": d.Key, "project": d.Project, "summary": d.Summary, "type": d.Type,
+		"status": d.Status, "statusCategory": d.StatusCategory, "priority": d.Priority,
+		"assignee": d.Assignee, "reporter": d.Reporter, "duedate": d.Duedate,
+		"epicKey": d.EpicKey, "sprintId": d.SprintID, "system": d.System,
+		"created": created, "updated": updated, "creator": creator, "description": desc,
+	})
+}
+
 // GetIssueTransitions 返回任务可用的状态流转（前端编辑状态下拉）。
 func (h *Handler) GetIssueTransitions(c *gin.Context) {
 	ts, err := h.jc.GetTransitions(c.Param("key"))
@@ -823,6 +863,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/sync", h.Sync)
 	r.GET("/api/my-issues", h.ListMyIssues)
 	r.GET("/api/requirements", h.ListRequirements)
+	r.GET("/api/issues/:key", h.GetIssue)
 	r.GET("/api/issues/:key/transitions", h.GetIssueTransitions)
 	r.GET("/api/issues/:key/assignees", h.ListAssignableUsers)
 	r.GET("/api/jira/priorities", h.ListJiraPriorities)

@@ -25,6 +25,7 @@ export const apiClient = {
   getIssues: (id: number) => get<Issue[]>(`/api/sprints/${id}/issues`),
   getRequirements: () => get<Issue[]>('/api/requirements'),
   getDigitalProjects: () => get<Issue[]>('/api/digital-projects'),
+  getIssue: (key: string) => get<any>(`/api/issues/${encodeURIComponent(key)}`),
   getTransitions: (key: string) => get<TransitionInfo[]>(`/api/issues/${encodeURIComponent(key)}/transitions`),
   getJiraPriorities: () => get<{ id: string; name: string }[]>('/api/jira/priorities'),
   getAssignableUsers: (key: string, q = '') => get<{ name: string; displayName: string }[]>(`/api/issues/${encodeURIComponent(key)}/assignees?q=${encodeURIComponent(q)}`),
