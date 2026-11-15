@@ -32,7 +32,7 @@ function onSaved() {
 <template>
   <div style="height:100vh;display:flex;flex-direction:column;background:#f5f6f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2329">
     <header style="background:#fff;border-bottom:1px solid #e5e6eb;padding:0 24px;display:flex;align-items:center;height:56px;flex-shrink:0">
-      <div style="font-size:18px;font-weight:600">JIRA 周计划面板</div>
+      <div style="font-size:18px;font-weight:600">个人任务管理</div>
       <span v-if="config?.configured" style="margin-left:auto;color:#8a9099;font-size:12px">{{ config.baseUrl }}</span>
     </header>
     <div style="flex:1;display:flex;min-height:0">
