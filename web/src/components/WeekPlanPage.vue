@@ -4,6 +4,7 @@ import { apiClient } from '../api/client'
 import type { Sprint, Issue, MovedIssue, ReconcileResult, JiraConfig } from '../types'
 import EditIssueDialog from './EditIssueDialog.vue'
 import DateRange from './DateRange.vue'
+import { jqlSearchUrl } from '../api/client'
 import { useDateRange } from '../composables/useDateRange'
 
 const props = defineProps<{ config: JiraConfig | null }>()
@@ -150,13 +151,14 @@ const groups = computed<Grp[]>(() => {
   if (!result.value) return []
   const r = result.value
   const f = (items: (Issue | MovedIssue)[]) => items.filter(i => dateRange.inRange((i as Issue).duedate || ''))
-  return [
+  const list: Grp[] = [
     { label: '已完成', items: f(r.completed) },
     { label: '未完成', items: f(r.undone) },
     { label: '移走（原周→现周）', items: f(r.moved) },
     { label: '新增', items: f(r.added) },
     { label: '逾期', items: f(r.overdue) }
   ]
+  return kpiFilter.value ? list.filter(g => g.label === kpiFilter.value) : list
 })
 
 function keyOf(it: Issue | MovedIssue): string { return it.key }
@@ -167,20 +169,34 @@ function movedOf(it: Issue | MovedIssue): string {
   return m.fromSprint !== undefined ? `${m.fromSprint} → ${m.toSprint}` : ''
 }
 
+// KPI 卡片点击筛选：高亮并只显示对应分组，再点取消
+const kpiFilter = ref('')
+function toggleKpi(key: string) {
+  if (!key) return
+  kpiFilter.value = kpiFilter.value === key ? '' : key
+}
+
+// 在 JIRA 中按当前筛选查看（当前 Sprint + 截止日范围）
+const jqlUrl = computed(() => {
+  if (selectedId.value == null) return ''
+  const parts = [`project = SDCDIGI`, `sprint = ${selectedId.value}`]
+  if (dateRange.startDate) parts.push(`duedate >= "${dateRange.startDate}"`)
+  if (dateRange.endDate) parts.push(`duedate <= "${dateRange.endDate}"`)
+  return jqlSearchUrl(parts.join(' AND '), props.config?.baseUrl)
+})
+
 const focusColumns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'summary', t: '标题', w: 0 },
   { k: 'duedate', t: '截止日', w: 110 },
-  { k: 'focus', t: '关注', w: 56 },
-  { k: 'edit', t: '编辑', w: 56 },
+  { k: 'ops', t: '操作', w: 90 },
 ]
 const groupColumns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'summary', t: '标题', w: 0 },
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'moved', t: '移动', w: 120 },
-  { k: 'focus', t: '关注', w: 56 },
-  { k: 'edit', t: '编辑', w: 56 },
+  { k: 'ops', t: '操作', w: 90 },
 ]
 
 // 编辑任务（MovedIssue 缺状态字段时用空值，弹窗只提交有变化的字段）
@@ -228,6 +244,7 @@ async function onEdited(updated: Issue | null) {
       <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#6b7280">
         截止日范围 <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
       </span>
+      <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="color:#1a73e8;font-size:13px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
     </div>
 
     <div v-if="!hasBaseline" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;padding:10px 14px;border-radius:8px;margin-bottom:16px">
@@ -237,16 +254,18 @@ async function onEdited(updated: Issue | null) {
     <div v-if="result" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:20px">
       <div
         v-for="(v, k) in [
-          { label:'计划总数', val: result.kpi.total },
-          { label:'完成数', val: result.kpi.completed },
-          { label:'未完成', val: result.kpi.undone },
-          { label:'逾期数', val: result.kpi.overdue },
-          { label:'移走数', val: result.kpi.moved },
-          { label:'新增数', val: result.kpi.added },
-          { label:'完成率', val: pct(result.kpi.completionRate) }
+          { label:'计划总数', val: result.kpi.total, key:'' },
+          { label:'完成数', val: result.kpi.completed, key:'已完成' },
+          { label:'未完成', val: result.kpi.undone, key:'未完成' },
+          { label:'逾期数', val: result.kpi.overdue, key:'逾期' },
+          { label:'移走数', val: result.kpi.moved, key:'移走（原周→现周）' },
+          { label:'新增数', val: result.kpi.added, key:'新增' },
+          { label:'完成率', val: pct(result.kpi.completionRate), key:'' }
         ]"
         :key="k"
-        :style="{background: v.label==='逾期数' && Number(v.val)>0 ? '#fff0f0':'#fff', border:'1px solid #e5e6eb', borderRadius:10, padding:'14px 16px'}"
+        :title="v.key ? '点击筛选，再点取消' : ''"
+        @click="toggleKpi(v.key)"
+        :style="{background: kpiFilter && kpiFilter===v.key ? '#e8f0fe' : (v.label==='逾期数' && Number(v.val)>0 ? '#fff0f0':'#fff'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#1a73e8' : '#e5e6eb'), borderRadius:10, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
       >
         <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
         <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.label==='逾期数' && Number(v.val)>0 ? '#b91c1c':'#1f2329'}">{{ v.val }}</div>
@@ -275,8 +294,10 @@ async function onEdited(updated: Issue | null) {
             <td :title="it.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
             <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
             <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
-            <td style="padding:8px 10px;text-align:center"><button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button></td>
-            <td style="padding:8px 10px;text-align:center"><button @click="openEdit(it)" title="编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button></td>
+            <td style="padding:8px 10px;text-align:center;white-space:nowrap">
+              <button @click="toggleFocus(it.key)" :title="focusSet.has(it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button>
+              <button @click="openEdit(it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -300,13 +321,9 @@ async function onEdited(updated: Issue | null) {
             <td :title="summaryOf(it)" style="padding:8px 10px">{{ summaryOf(it) }}</td>
             <td :title="dueOf(it)" style="padding:8px 10px;white-space:nowrap">{{ dueOf(it) }}</td>
             <td :title="movedOf(it) || ''" style="padding:8px 10px;white-space:nowrap"><span v-if="movedOf(it)" style="color:#b45309">{{ movedOf(it) }}</span></td>
-            <td style="padding:8px 10px;text-align:center">
-              <button @click="toggleFocus(keyOf(it))" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
-                {{ focusSet.has(keyOf(it)) ? '★' : '☆' }}
-              </button>
-            </td>
-            <td style="padding:8px 10px;text-align:center">
-              <button @click="openEdit(it)" title="编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
+            <td style="padding:8px 10px;text-align:center;white-space:nowrap">
+              <button @click="toggleFocus(keyOf(it))" :title="focusSet.has(keyOf(it)) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(keyOf(it)) ? '★' : '☆' }}</button>
+              <button @click="openEdit(it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>

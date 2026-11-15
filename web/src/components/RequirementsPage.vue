@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { apiClient } from '../api/client'
-import type { Issue } from '../types'
+import { ref, computed, inject, onMounted, type Ref } from 'vue'
+import { apiClient, jqlSearchUrl } from '../api/client'
+import type { Issue, JiraConfig } from '../types'
 import MultiSelect from './MultiSelect.vue'
 import EditIssueDialog from './EditIssueDialog.vue'
 import DateRange from './DateRange.vue'
@@ -35,6 +35,7 @@ function onEdited(updated: Issue | null) {
 }
 
 const filteredIssues = computed(() => issues.value.filter(i =>
+  matchesKpi(i) &&
   (!onlyUndone.value || i.statusCategory !== 'done') &&
   (!filterType.value.length || filterType.value.includes(i.type)) &&
   (!filterStatus.value.length || filterStatus.value.includes(i.status)) &&
@@ -75,6 +76,36 @@ const kpi = computed(() => {
 function pct(r: number | null) {
   return r == null ? '-' : (r * 100).toFixed(0) + '%'
 }
+
+// KPI 卡片点击筛选：再点同卡片取消
+const kpiFilter = ref<'' | 'done' | 'undone' | 'overdue'>('')
+function toggleKpi(key: string) {
+  kpiFilter.value = kpiFilter.value === key ? '' : (key as typeof kpiFilter.value)
+}
+function matchesKpi(i: Issue): boolean {
+  if (!kpiFilter.value) return true
+  if (kpiFilter.value === 'done') return i.statusCategory === 'done'
+  if (kpiFilter.value === 'undone') return i.statusCategory !== 'done'
+  const d = i.deliveryDate || i.duedate
+  return i.statusCategory !== 'done' && !!d && d < today
+}
+
+// 右上角「在 JIRA 查看」：按当前筛选拼 JQL
+const config = inject<Ref<JiraConfig | null>>('config')
+function quoteList(arr: string[]) { return arr.map(s => `"${s}"`).join(', ') }
+const jqlUrl = computed(() => {
+  const parts = ['project = SDCDN']
+  if (kpiFilter.value === 'done') parts.push('statusCategory = done')
+  else if (kpiFilter.value === 'undone' || onlyUndone.value) parts.push('statusCategory != done')
+  if (kpiFilter.value === 'overdue') parts.push('(cf[10300] < startOfDay() OR duedate < startOfDay())')
+  if (filterType.value.length) parts.push(`issuetype IN (${quoteList(filterType.value)})`)
+  if (filterStatus.value.length) parts.push(`status IN (${quoteList(filterStatus.value)})`)
+  if (filterSystem.value.length) parts.push(`cf[10348] IN (${quoteList(filterSystem.value)})`)
+  if (dateRange.startDate) parts.push(`(cf[10300] >= "${dateRange.startDate}" OR duedate >= "${dateRange.startDate}")`)
+  if (dateRange.endDate) parts.push(`(cf[10300] <= "${dateRange.endDate}" OR duedate <= "${dateRange.endDate}")`)
+  if (searchText.value) parts.push(`text ~ "${searchText.value}"`)
+  return jqlSearchUrl(parts.join(' AND '), config?.value?.baseUrl)
+})
 
 const hasFilter = computed(() => onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || filterSystem.value.length > 0 || onlyFocus.value || !!dateRange.startDate || !!dateRange.endDate || searchText.value)
 function clearFilters() {
@@ -128,8 +159,7 @@ const columns = [
   { k: 'status', t: '状态', w: 130 },
   { k: 'assignee', t: '负责人', w: 110 },
   { k: 'deliveryDate', t: '交付日', w: 100 },
-  { k: 'focus', t: '关注', w: 56 },
-  { k: 'edit', t: '编辑', w: 56 },
+  { k: 'ops', t: '操作', w: 90 },
 ]
 </script>
 
@@ -140,14 +170,16 @@ const columns = [
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:16px">
       <div
         v-for="(v, k) in [
-          { label:'需求总数', val: kpi.total, red:false },
-          { label:'已完成', val: kpi.done, red:false },
-          { label:'未完结', val: kpi.undone, red:false },
-          { label:'逾期', val: kpi.overdue, red:kpi.overdue>0 },
-          { label:'完成率', val: pct(kpi.rate), red:false }
+          { label:'需求总数', val: kpi.total, red:false, key:'' },
+          { label:'已完成', val: kpi.done, red:false, key:'done' },
+          { label:'未完结', val: kpi.undone, red:false, key:'undone' },
+          { label:'逾期', val: kpi.overdue, red:kpi.overdue>0, key:'overdue' },
+          { label:'完成率', val: pct(kpi.rate), red:false, key:'' }
         ]"
         :key="k"
-        :style="{background: v.red ? '#fff0f0' : '#fff', border:'1px solid ' + (v.red ? '#fecaca' : '#e5e6eb'), borderRadius:10, padding:'14px 16px'}"
+        :title="v.key ? '点击筛选，再点取消' : ''"
+        @click="toggleKpi(v.key)"
+        :style="{background: kpiFilter && kpiFilter===v.key ? '#e8f0fe' : (v.red ? '#fff0f0' : '#fff'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#1a73e8' : (v.red ? '#fecaca' : '#e5e6eb')), borderRadius:10, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
       >
         <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
         <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.red ? '#b91c1c' : '#1f2329'}">{{ v.val }}</div>
@@ -162,6 +194,7 @@ const columns = [
       <button :disabled="loading" @click="load" style="padding:4px 12px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer;font-size:12px">
         {{ loading ? '同步中…' : '刷新' }}
       </button>
+      <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="margin-left:auto;color:#1a73e8;font-size:13px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
     </div>
 
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px 14px">
@@ -211,13 +244,9 @@ const columns = [
             </td>
             <td :title="it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.assignee || '-' }}</td>
             <td :title="it.deliveryDate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.deliveryDate || '-' }}</td>
-            <td style="padding:8px 10px;text-align:center">
-              <button @click="toggleFocus(it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">
-                {{ focusSet.has(it.key) ? '★' : '☆' }}
-              </button>
-            </td>
-            <td style="padding:8px 10px;text-align:center">
-              <button @click="editing = it" title="编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
+            <td style="padding:8px 10px;text-align:center;white-space:nowrap">
+              <button @click="toggleFocus(it.key)" :title="focusSet.has(it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(it.key) ? '★' : '☆' }}</button>
+              <button @click="editing = it" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>

@@ -2,6 +2,12 @@ import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, 
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 
+// JIRA 原生搜索页地址（右上角「在 JIRA 查看」用），baseUrl 缺省取 BROWSE 的站点根
+export function jqlSearchUrl(jql: string, baseUrl?: string) {
+  const base = (baseUrl || BROWSE.replace('/browse', '')).replace(/\/$/, '')
+  return `${base}/issues/?jql=${encodeURIComponent(jql)}`
+}
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path)
   if (!r.ok) throw new Error(`HTTP ${r.status}`)

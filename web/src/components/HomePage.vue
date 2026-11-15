@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { apiClient } from '../api/client'
-import type { HomeSummary, Issue } from '../types'
+import { ref, computed, inject, onMounted, type Ref } from 'vue'
+import { apiClient, jqlSearchUrl } from '../api/client'
+import type { HomeSummary, Issue, JiraConfig } from '../types'
 import EditIssueDialog from './EditIssueDialog.vue'
 import DateRange from './DateRange.vue'
 import { useDateRange } from '../composables/useDateRange'
@@ -12,6 +12,31 @@ const summary = ref<HomeSummary | null>(null)
 const loading = ref(false)
 const error = ref('')
 const dateRange = useDateRange()
+const config = inject<Ref<JiraConfig | null>>('config')
+
+// KPI 卡片点击筛选：再点同卡片取消（作用于下方两张表）
+const kpiFilter = ref<'' | 'done' | 'undone' | 'overdue'>('')
+function toggleKpi(key: string) {
+  kpiFilter.value = kpiFilter.value === key ? '' : (key as typeof kpiFilter.value)
+}
+const today = new Date().toISOString().slice(0, 10)
+function matchesKpi(statusCategory: string, date: string): boolean {
+  if (!kpiFilter.value) return true
+  if (kpiFilter.value === 'done') return statusCategory === 'done'
+  if (kpiFilter.value === 'undone') return statusCategory !== 'done'
+  return statusCategory !== 'done' && !!date && date < today
+}
+
+// 右上角「在 JIRA 查看」
+const jqlUrl = computed(() => {
+  const parts: string[] = ['(assignee = currentUser() OR reporter = currentUser())']
+  if (kpiFilter.value === 'done') parts.push('statusCategory = done')
+  else if (kpiFilter.value === 'undone') parts.push('statusCategory != done')
+  else if (kpiFilter.value === 'overdue') { parts.push('statusCategory != done'); parts.push('duedate < startOfDay()') }
+  if (dateRange.startDate) parts.push(`duedate >= "${dateRange.startDate}"`)
+  if (dateRange.endDate) parts.push(`duedate <= "${dateRange.endDate}"`)
+  return jqlSearchUrl(parts.join(' AND '), config?.value?.baseUrl)
+})
 
 async function load() {
   loading.value = true
@@ -64,9 +89,9 @@ function onEdited(updated: Issue | null) {
   if (idx >= 0) summary.value.relatedTasks[idx] = { ...summary.value.relatedTasks[idx], ...updated }
 }
 
-// 两张表按截止日做时间范围过滤（KPI 为本周基线统计，不随范围过滤）
-const relatedRows = computed(() => (summary.value?.relatedTasks ?? []).filter(t => dateRange.inRange(t.duedate)))
-const focusRows = computed(() => (summary.value?.focusTasks ?? []).filter(t => dateRange.inRange(t.duedate)))
+// 两张表按截止日做时间范围过滤（基线 KPI 数字本身不随范围/筛选变化）
+const relatedRows = computed(() => (summary.value?.relatedTasks ?? []).filter(t => dateRange.inRange(t.duedate) && matchesKpi(t.statusCategory, t.duedate || '')))
+const focusRows = computed(() => (summary.value?.focusTasks ?? []).filter(t => dateRange.inRange(t.duedate) && matchesKpi(t.statusCategory, t.duedate || '')))
 
 const relatedColumns = [
   { k: 'key', t: 'Key', w: 110 },
@@ -75,7 +100,7 @@ const relatedColumns = [
   { k: 'status', t: '状态', w: 120 },
   { k: 'assignee', t: '经办人', w: 110 },
   { k: 'duedate', t: '截止日', w: 100 },
-  { k: 'edit', t: '编辑', w: 56 },
+  { k: 'ops', t: '操作', w: 90 },
 ]
 const focusColumns = [
   { k: 'key', t: 'Key', w: 110 },
@@ -83,7 +108,7 @@ const focusColumns = [
   { k: 'status', t: '状态', w: 120 },
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'sprintId', t: '所属Sprint', w: 90 },
-  { k: 'op', t: '操作', w: 56 },
+  { k: 'op', t: '操作', w: 90 },
 ]
 </script>
 
@@ -101,19 +126,22 @@ const focusColumns = [
       <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#6b7280">
         截止日范围 <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
       </span>
+      <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="color:#1a73e8;font-size:13px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
     </div>
 
     <div v-if="summary?.kpi" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:24px">
       <div
         v-for="(v, k) in [
-          { label:'计划总数', val: summary!.kpi!.total, red:false },
-          { label:'完成数', val: summary!.kpi!.completed, red:false },
-          { label:'未完成', val: summary!.kpi!.undone, red:false },
-          { label:'逾期数', val: summary!.kpi!.overdue, red: summary!.kpi!.overdue>0 },
-          { label:'完成率', val: pct(summary!.kpi!.completionRate), red:false }
+          { label:'计划总数', val: summary!.kpi!.total, red:false, key:'' },
+          { label:'完成数', val: summary!.kpi!.completed, red:false, key:'done' },
+          { label:'未完成', val: summary!.kpi!.undone, red:false, key:'undone' },
+          { label:'逾期数', val: summary!.kpi!.overdue, red: summary!.kpi!.overdue>0, key:'overdue' },
+          { label:'完成率', val: pct(summary!.kpi!.completionRate), red:false, key:'' }
         ]"
         :key="k"
-        :style="{background: v.red ? '#fff0f0' : '#fff', border:'1px solid ' + (v.red ? '#fecaca' : '#e5e6eb'), borderRadius:10, padding:'14px 16px'}"
+        :title="v.key ? '点击筛选下方任务，再点取消' : ''"
+        @click="toggleKpi(v.key)"
+        :style="{background: kpiFilter && kpiFilter===v.key ? '#e8f0fe' : (v.red ? '#fff0f0' : '#fff'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#1a73e8' : (v.red ? '#fecaca' : '#e5e6eb')), borderRadius:10, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
       >
         <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
         <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.red ? '#b91c1c' : '#1f2329'}">{{ v.val }}</div>
@@ -150,7 +178,7 @@ const focusColumns = [
             <td :title="t.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.assignee || '-' }}</td>
             <td :title="t.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ t.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center">
-              <button @click="openEdit(t)" title="编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
+              <button @click="openEdit(t)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
             </td>
           </tr>
         </tbody>
@@ -184,8 +212,9 @@ const focusColumns = [
               {{ t.duedate || '-' }}<span v-if="t.overdue" style="margin-left:4px;font-size:12px">已逾期</span>
             </td>
             <td :title="String(t.sprintId)" style="padding:8px 10px;white-space:nowrap">{{ t.sprintId }}</td>
-            <td style="padding:8px 10px;text-align:center">
+            <td style="padding:8px 10px;text-align:center;white-space:nowrap">
               <button @click="removeFocus(t.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px" title="取消关注">★</button>
+              <button @click="openEdit({ key: t.key, project: '', summary: t.summary, status: t.status, statusCategory: t.statusCategory, assignee: '', duedate: t.duedate, epicKey: '' })" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>
