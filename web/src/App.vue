@@ -8,6 +8,7 @@ import type { JiraConfig } from './types'
 import { apiClient } from './api/client'
 
 const tab = ref<'home' | 'plan' | 'digital' | 'config'>('home')
+const pmOpen = ref(true) // 「项目管理」分组展开/收起
 const config = ref<JiraConfig | null>(null)
 
 // 提供给子组件共享的配置状态与刷新函数
@@ -56,13 +57,22 @@ function menuBtn(active: boolean, indent = false) {
           :style="menuBtn(tab==='home')"
         >首页</button>
         <button
-          @click="tab='plan'"
-          :style="menuBtn(tab==='plan')"
-        >项目管理</button>
-        <button
-          @click="tab='digital'"
-          :style="menuBtn(tab==='digital', true)"
-        >数字化项目</button>
+          @click="pmOpen = !pmOpen"
+          :style="{display:'flex',alignItems:'center',justifyContent:'space-between',width:'100%',textAlign:'left',padding:'10px 14px',border:'none',borderRadius:6,cursor:'pointer',fontSize:14,fontWeight:600,background:'transparent',color:'#374151'}"
+        >
+          <span>项目管理</span>
+          <span style="font-size:10px;color:#9ca3af">{{ pmOpen ? '▾' : '▸' }}</span>
+        </button>
+        <template v-if="pmOpen">
+          <button
+            @click="tab='plan'"
+            :style="menuBtn(tab==='plan', true)"
+          >周计划</button>
+          <button
+            @click="tab='digital'"
+            :style="menuBtn(tab==='digital', true)"
+          >数字化项目</button>
+        </template>
         <button
           @click="tab='config'"
           :style="menuBtn(tab==='config')"
