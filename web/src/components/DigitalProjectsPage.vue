@@ -2,6 +2,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { apiClient } from '../api/client'
 import type { Issue, Sprint } from '../types'
+import MultiSelect from './MultiSelect.vue'
+import { useTableSort } from '../composables/useTableSort'
 
 const sprintName = ref('')
 const sprintId = ref<number | null>(null)
@@ -9,8 +11,8 @@ const issues = ref<Issue[]>([])
 const loading = ref(false)
 const error = ref('')
 
-const filterType = ref('')
-const filterStatus = ref('')
+const filterType = ref<string[]>([])
+const filterStatus = ref<string[]>([])
 const onlyFocus = ref(false)
 const searchText = ref('')
 const focusSet = ref<Set<string>>(new Set())
@@ -19,15 +21,20 @@ const typeOptions = computed(() => [...new Set(issues.value.map(i => i.type))].f
 const statusOptions = computed(() => [...new Set(issues.value.map(i => i.status))].filter(Boolean).sort())
 
 const filteredIssues = computed(() => issues.value.filter(i =>
-  (!filterType.value || i.type === filterType.value) &&
-  (!filterStatus.value || i.status === filterStatus.value) &&
+  (!filterType.value.length || filterType.value.includes(i.type)) &&
+  (!filterStatus.value.length || filterStatus.value.includes(i.status)) &&
   (!onlyFocus.value || focusSet.value.has(i.key)) &&
   (!searchText.value || i.summary.toLowerCase().includes(searchText.value.toLowerCase()) || i.key.toLowerCase().includes(searchText.value.toLowerCase()))
 ))
 
+const { sortBy, icon, sorted: sortedIssues } = useTableSort<Issue>(
+  filteredIssues,
+  (i, k) => k === 'focus' ? (focusSet.value.has(i.key) ? 1 : 0) : (i as any)[k]
+)
+
 const epicGroups = computed(() => {
   const m = new Map<string, Issue[]>()
-  for (const i of filteredIssues.value) {
+  for (const i of sortedIssues.value) {
     const epic = i.epicKey || '未关联数字化项目'
     if (!m.has(epic)) m.set(epic, [])
     m.get(epic)!.push(i)
@@ -36,6 +43,14 @@ const epicGroups = computed(() => {
     .map(([epic, items]) => ({ epic, items }))
     .sort((a, b) => b.items.length - a.items.length)
 })
+
+const hasFilter = computed(() => filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!searchText.value)
+function clearFilters() {
+  filterType.value = []
+  filterStatus.value = []
+  onlyFocus.value = false
+  searchText.value = ''
+}
 
 async function toggleFocus(key: string) {
   const next = new Set(focusSet.value)
@@ -96,14 +111,8 @@ onMounted(load)
     </div>
 
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px 14px">
-      <select v-model="filterType" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px">
-        <option value="">全部类型</option>
-        <option v-for="t in typeOptions" :key="t" :value="t">{{ t }}</option>
-      </select>
-      <select v-model="filterStatus" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px">
-        <option value="">全部状态</option>
-        <option v-for="s in statusOptions" :key="s" :value="s">{{ s }}</option>
-      </select>
+      <MultiSelect v-model="filterType" :options="typeOptions" placeholder="全部类型" />
+      <MultiSelect v-model="filterStatus" :options="statusOptions" placeholder="全部状态" />
       <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
         <input type="checkbox" v-model="onlyFocus" />只看关注
       </label>
@@ -112,7 +121,7 @@ onMounted(load)
         placeholder="搜索 Key 或标题…"
         style="flex:1;min-width:180px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px"
       />
-      <span v-if="filterType || filterStatus || onlyFocus || searchText" style="font-size:12px;color:#9ca3af;cursor:pointer" @click="filterType='';filterStatus='';onlyFocus=false;searchText=''">清除</span>
+      <span v-if="hasFilter" style="font-size:12px;color:#9ca3af;cursor:pointer" @click="clearFilters">清除</span>
     </div>
 
     <div v-if="!epicGroups.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
@@ -123,12 +132,10 @@ onMounted(load)
       <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden">
         <thead style="background:#fafafa;color:#6b7280;font-size:12px">
           <tr>
-            <th style="text-align:left;padding:8px 10px">Key</th>
-            <th style="text-align:left;padding:8px 10px">标题</th>
-            <th style="text-align:left;padding:8px 10px">类型</th>
-            <th style="text-align:left;padding:8px 10px">状态</th>
-            <th style="text-align:left;padding:8px 10px">截止日</th>
-            <th style="text-align:left;padding:8px 10px">关注</th>
+            <th v-for="col in [{k:'key',t:'Key'},{k:'summary',t:'标题'},{k:'type',t:'类型'},{k:'status',t:'状态'},{k:'duedate',t:'截止日'},{k:'focus',t:'关注'}]" :key="col.k"
+              @click="sortBy(col.k)" style="text-align:left;padding:8px 10px;cursor:pointer;user-select:none;white-space:nowrap">
+              {{ col.t }} <span style="color:#b0b6bf;font-size:10px">{{ icon(col.k) }}</span>
+            </th>
           </tr>
         </thead>
         <tbody>
