@@ -571,9 +571,9 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 	})
 }
 
-// ListRequirements 返回 SDCDN（数字化&AI需求）项目的全部任务（读大表）。
-func (h *Handler) ListRequirements(c *gin.Context) {
-	docs, err := h.st.GetIssuesByProject(context.Background(), "SDCDN")
+// listProjectIssues 返回指定项目的全部任务（读大表）。
+func (h *Handler) listProjectIssues(c *gin.Context, project string) {
+	docs, err := h.st.GetIssuesByProject(context.Background(), project)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -589,9 +589,16 @@ func (h *Handler) ListRequirements(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+// ListRequirements 返回 SDCDN（数字化&AI需求）项目的全部任务（读大表）。
+func (h *Handler) ListRequirements(c *gin.Context) { h.listProjectIssues(c, "SDCDN") }
+
+// ListDigitalProjects 返回 SDCDIGI（数字化项目）项目的全部任务（读大表）。
+func (h *Handler) ListDigitalProjects(c *gin.Context) { h.listProjectIssues(c, "SDCDIGI") }
+
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/sync", h.Sync)
 	r.GET("/api/requirements", h.ListRequirements)
+	r.GET("/api/digital-projects", h.ListDigitalProjects)
 	r.GET("/api/home/summary", h.HomeSummary)
 	r.GET("/api/sprints", h.ListSprints)
 	r.GET("/api/sprints/:id/issues", h.SprintIssues)

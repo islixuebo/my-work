@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { apiClient } from '../api/client'
-import type { Issue, Sprint } from '../types'
+import type { Issue } from '../types'
 import MultiSelect from './MultiSelect.vue'
 import { useTableSort } from '../composables/useTableSort'
 
-const sprintName = ref('')
-const sprintId = ref<number | null>(null)
 const issues = ref<Issue[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -69,25 +67,13 @@ async function toggleFocus(key: string) {
   }
 }
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-function fmtDate(iso: string): string {
-  if (!iso || iso.length < 10) return iso || ''
-  const day = new Date(iso.slice(0, 10) + 'T00:00:00Z').getUTCDay()
-  return `${iso.slice(0, 10)}（${WEEKDAYS[day]}）`
-}
-
 async function load() {
   loading.value = true
   error.value = ''
   try {
     try { await apiClient.syncIssues() } catch { /* 同步失败降级用快照 */ }
     try { focusSet.value = new Set(await apiClient.listFocus()) } catch { /* ignore */ }
-    const sprints: Sprint[] = await apiClient.getSprints()
-    const cur = sprints.find(s => s.isCurrent) || sprints[0]
-    if (!cur) return
-    sprintId.value = cur.id
-    sprintName.value = `${cur.name}（${fmtDate(cur.startDate)} ~ ${fmtDate(cur.endDate)}）`
-    issues.value = await apiClient.getIssues(cur.id)
+    issues.value = await apiClient.getDigitalProjects()
   } catch (e: any) {
     error.value = e.message
   } finally {
@@ -103,8 +89,9 @@ onMounted(load)
     <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
 
     <h2 style="margin-top:0;font-size:20px">数字化项目</h2>
-    <div v-if="sprintName" style="color:#6b7280;font-size:14px;margin-bottom:16px">
-      当前周：<b style="color:#1f2329">{{ sprintName }}</b>
+    <div style="color:#6b7280;font-size:14px;margin-bottom:16px">
+      SDCDIGI 项目全部任务 · 共 <b style="color:#1f2329">{{ issues.length }}</b> 条
+      <span style="margin-left:6px;color:#9ca3af">（按周查看请用「周计划」）</span>
       <button :disabled="loading" @click="load" style="margin-left:10px;padding:4px 12px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer;font-size:12px">
         {{ loading ? '同步中…' : '刷新' }}
       </button>
@@ -125,7 +112,7 @@ onMounted(load)
     </div>
 
     <div v-if="!epicGroups.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
-      {{ loading ? '加载中…' : '当前周无匹配任务。' }}
+      {{ loading ? '加载中…' : '当前无匹配任务。' }}
     </div>
     <div v-for="grp in epicGroups" :key="grp.epic" style="margin-bottom:18px">
       <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8">{{ grp.epic }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ grp.items.length }} 条</span></h3>

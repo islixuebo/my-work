@@ -24,7 +24,7 @@
 | 一、任务数据 | （无独立页面） | 大表 + 增量同步，所有功能的数据底座 |
 | 二、首页总览 | 首页 | 本周 KPI + 重点关注聚合 |
 | 三、周计划 | 项目管理 → 周计划 | 基线核对 + 重点关注 + AI 周报（SDCDIGI） |
-| 四、数字化项目 | 项目管理 → 数字化项目 | SDCDIGI 当前周按 Epic 分组 + 过滤器 |
+| 四、数字化项目 | 项目管理 → 数字化项目 | SDCDIGI 全部任务按 Epic 分组 + 过滤器（按周看用周计划） |
 | 五、数字化需求 | 项目管理 → 数字化需求 | SDCDN 全部需求按 Epic 分组 + 过滤器 |
 | 六、配置管理 | 配置管理 | JIRA 与 DeepSeek 凭证配置 |
 
@@ -131,31 +131,31 @@
 
 ## 模块四：数字化项目
 
-**定位**：把当前周任务按数字化项目（Epic）聚合，支持多维过滤，快速定位某类任务。
+**定位**：SDCDIGI 项目**全部任务**按数字化项目（Epic）聚合，支持多维过滤，快速定位某类任务。按周查看是模块三（周计划）的职责，本页不做周切片。
 
 **界面**：
-- 标题：当前周名称 + 「刷新」按钮（先同步再拉数据）
-- 过滤栏：任务类型下拉（自动从数据去重）/ 状态下拉 / 「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」，条件叠加生效
-- 分组列表：按 Epic 分组，每组标题+任务数；组内表格 Key（跳 JIRA）/标题/类型/状态（完成绿色）/截止日/★ 关注；无 Epic 归入「未关联数字化项目」
+- 标题：`SDCDIGI 项目全部任务 · 共 N 条` + 提示「按周查看请用周计划」+「刷新」按钮（先同步再拉数据）
+- 过滤栏：任务类型**多选**下拉 / 状态**多选**下拉（均自动从数据去重，可勾选多项） / 「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」，条件叠加生效
+- 分组列表：按 Epic 分组，每组标题+任务数；组内表格 Key（跳 JIRA）/标题/类型/状态（完成绿色）/截止日/★ 关注，所有表头可点击排序（升/降序切换）；无 Epic 归入「未关联数字化项目」
 
-**数据流**：`sync` → `GET /api/sprints` 取当前周 → `GET /api/sprints/:id/issues`（读大表）→ 前端过滤 + 按 epicKey 分组。
+**数据流**：`sync` → `GET /api/digital-projects`（后端按 `project=SDCDIGI` 读大表）→ 前端过滤 + 排序 + 按 epicKey 分组。
 
-**接口**：复用 `GET /api/sprints`、`GET /api/sprints/:id/issues`、`GET/POST/DELETE /api/focus`
+**接口**：`GET /api/digital-projects`、复用 `GET/POST/DELETE /api/focus`
 
-**数据**：读 `issue_cache`、`focus_tasks`。
+**数据**：读 `issue_cache`（project=SDCDIGI，实测 885 条 / 89 个 Epic）、`focus_tasks`。
 
-**依赖**：模块一（大表）、模块三的 Sprint 判定与关注标记。
+**依赖**：模块一（大表）、关注标记。
 
 ---
 
 ## 模块五：数字化需求
 
-**定位**：SDCDN（看板项目，无 Sprint）全部需求按数字化项目（Epic）聚合展示，支持与数字化项目页一致的多维过滤。与模块四的区别：数据源为 SDCDN 全量而非 SDCDIGI 当前周、无 Sprint/周维度。
+**定位**：SDCDN（看板项目，无 Sprint）全部需求按数字化项目（Epic）聚合展示，功能与模块四一致。与模块四的区别仅在数据源：SDCDN 全量 vs SDCDIGI 全量；SDCDN 无 Sprint/周维度。
 
 **界面**：
-- 标题：`SDCDN 项目全部需求 · 共 N 条` + 「刷新」按钮（先同步再拉数据）
-- 过滤栏：任务类型下拉 / 状态下拉 / 「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」，条件叠加生效
-- 分组列表：按 Epic 分组，每组标题+任务数；组内表格 Key（跳 JIRA）/标题/类型/状态（完成绿色）/负责人/截止日/★ 关注；无 Epic 归入「未关联数字化项目」
+- 标题：`SDCDN 项目 · 未完结 N / 全部 M 条` + 「刷新」按钮（先同步再拉数据）
+- 过滤栏：任务类型**多选**下拉 / 状态**多选**下拉 / 「只看未完结」勾选（**默认开启**，只看 `statusCategory != done`）/「只看关注」勾选 / Key+标题关键字搜索 / 一键「清除」，条件叠加生效
+- 分组列表：按 Epic 分组，每组标题+任务数；组内表格 Key（跳 JIRA）/标题/类型/状态（完成绿色）/负责人/截止日/★ 关注，所有表头可点击排序；无 Epic 归入「未关联数字化项目」
 
 **数据流**：`sync` → `GET /api/requirements`（后端按 `project=SDCDN` 读大表）→ 前端过滤 + 按 epicKey 分组。
 
@@ -208,14 +208,15 @@
 | `app_config:_id=deepseek` | DeepSeek 地址/Key/模型 | 六 |
 | `app_config:_id=issue_sync` | 增量同步水位 `lastSyncedAt` | 一 |
 
-## 附录 B：REST API 全表（19 个）
+## 附录 B：REST API 全表（20 个）
 
 | 方法 | 路径 | 模块 | 说明 |
 |---|---|---|---|
 | POST | `/api/sync` | 一 | 增量同步任务大表（首次全量） |
 | GET | `/api/home/summary` | 二 | 首页总览（KPI + 关注任务详情） |
-| GET | `/api/sprints` | 三/四 | Sprint 列表（当前周判定） |
-| GET | `/api/sprints/:id/issues` | 四 | Sprint 任务（读大表） |
+| GET | `/api/sprints` | 三 | Sprint 列表（当前周判定） |
+| GET | `/api/sprints/:id/issues` | 三 | Sprint 周任务（读大表） |
+| GET | `/api/digital-projects` | 四 | SDCDIGI 全部任务（读大表） |
 | GET | `/api/requirements` | 五 | SDCDN 全部需求（读大表） |
 | POST | `/api/sprints/:id/baseline` | 三 | 生成基线（先强制同步） |
 | GET | `/api/sprints/:id/baseline` | 三 | 最新基线 |
@@ -238,7 +239,7 @@
 
 ## 附录 D：验证状态与遗留
 
-**已验证**：Go build/test（reconcile/ai httptest）、vue-tsc+vite build、真实 JIRA 联调（Sprint/当前周/29 issue 字段映射）、MongoDB 端到端（配置保存/基线/核对/首页/885 条全量+12 条增量）、DeepSeek 模型列表真实拉取、双项目全量同步 1151 条（SDCDIGI 885 + SDCDN 266）与 `/api/requirements` 266 条返回。
+**已验证**：Go build/test（reconcile/ai httptest）、vue-tsc+vite build、真实 JIRA 联调（Sprint/当前周/29 issue 字段映射）、MongoDB 端到端（配置保存/基线/核对/首页/885 条全量+12 条增量）、DeepSeek 模型列表真实拉取、双项目全量同步 1151 条（SDCDIGI 885 + SDCDN 266）、`/api/requirements` 266 条与 `/api/digital-projects` 885 条（89 Epic）返回、三视图数据区分（周计划 29 / 数字化项目 885 / 数字化需求 266）。
 
 **遗留**：
 1. DeepSeek 真实周报生成待页面填 Key 后验证（本环境不假设有 Key）。
