@@ -32,7 +32,6 @@ function onSaved() {
 <template>
   <div style="min-height:100vh;background:#f5f6f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2329">
     <header style="background:#fff;border-bottom:1px solid #e5e6eb;padding:0 24px;display:flex;align-items:center;gap:24px;height:56px">
-      <div style="font-size:18px;font-weight:600">JIRA 周计划面板</div>
       <nav style="display:flex;gap:8px">
         <button
           @click="tab='plan'"
@@ -43,6 +42,7 @@ function onSaved() {
           :style="{padding:'6px 16px',border:'none',borderRadius:6,cursor:'pointer',background:tab==='config'?'#1a73e8':'transparent',color:tab==='config'?'#fff':'#374151'}"
         >设置</button>
       </nav>
+      <div style="font-size:18px;font-weight:600">JIRA 周计划面板</div>
       <span v-if="config?.configured" style="margin-left:auto;color:#8a9099;font-size:12px">{{ config.baseUrl }}</span>
     </header>
     <main>
