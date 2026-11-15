@@ -177,7 +177,7 @@
 
 ---
 
-## 附录 A：数据模型总表（MongoDB `jira_panel`）
+## 附录 A：数据模型总表（MongoDB `personal_workbench`）
 
 | 集合/记录 | 内容 | 使用模块 |
 |---|---|---|

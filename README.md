@@ -64,7 +64,7 @@ npm run dev                  # 默认 http://localhost:5173，/api 代理到 :80
 | POST | `/api/ai/models` | 从官方拉取模型列表 |
 | POST | `/api/sprints/:id/report` | 生成 AI 周报 |
 
-## 数据模型（MongoDB `jira_panel`）
+## 数据模型（MongoDB `personal_workbench`）
 
 - `issue_cache`：任务大表，每 key 一文档（summary/type/status/statusCategory/priority/assignee/duedate/epicKey/sprintId）
 - `baselines`：基线快照（含每 issue 的 `statusCategory`）
