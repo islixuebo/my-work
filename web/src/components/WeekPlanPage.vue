@@ -125,6 +125,14 @@ function pct(r: number | null) {
   return r == null ? '-' : (r * 100).toFixed(0) + '%'
 }
 
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+// ISO 时间戳 → "yyyy-MM-dd（周几）"；按 UTC 解析日期部分，避免时区偏移错位。
+function fmtDate(iso: string): string {
+  if (!iso || iso.length < 10) return iso || ''
+  const day = new Date(iso.slice(0, 10) + 'T00:00:00Z').getUTCDay()
+  return `${iso.slice(0, 10)}（${WEEKDAYS[day]}）`
+}
+
 // 重点关注的 issue（来自已完成/未完成/新增/逾期，均为 Issue）
 const focusKeys = computed<Issue[]>(() => {
   if (!result.value) return []
@@ -166,7 +174,7 @@ function movedOf(it: Issue | MovedIssue): string {
         style="padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;min-width:280px"
       >
         <option v-for="s in sprints" :key="s.id" :value="s.id">
-          {{ s.name }}（{{ s.startDate }}~{{ s.endDate }}）{{ s.isCurrent ? ' · 本周' : '' }}
+          {{ s.name }}（{{ fmtDate(s.startDate) }}~{{ fmtDate(s.endDate) }}）{{ s.isCurrent ? ' · 本周' : '' }}
         </option>
       </select>
       <button :disabled="genBusy" @click="genBaseline" style="padding:7px 16px;border:none;background:#1a73e8;color:#fff;border-radius:6px;cursor:pointer">
