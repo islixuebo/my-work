@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, inject, onMounted, computed } from 'vue'
 import { apiClient } from '../api/client'
-import type { JiraConfig, RelatedProject, AIBalanceInfo } from '../types'
+import type { JiraConfig, RelatedProject, AIBalanceInfo, AICallLog } from '../types'
 import MultiSelect from './MultiSelect.vue'
 
 const props = defineProps<{ config: JiraConfig | null }>()
@@ -58,8 +58,30 @@ async function loadBalance() {
   }
 }
 
+// —— 系统 AI 调用日志 ——
+const callLogs = ref<AICallLog[]>([])
+const logsLoading = ref(false)
+const logStats = computed(() => ({
+  count: callLogs.value.length,
+  tokens: callLogs.value.reduce((s, l) => s + l.totalTokens, 0),
+  cost: callLogs.value.reduce((s, l) => s + l.cost, 0),
+}))
+async function loadCallLogs() {
+  logsLoading.value = true
+  try {
+    callLogs.value = (await apiClient.aiCallLogs()).logs
+  } catch { /* ignore */ } finally {
+    logsLoading.value = false
+  }
+}
+function fmtTime(s: string) {
+  const d = new Date(s)
+  return isNaN(d.getTime()) ? s : d.toLocaleString('zh-CN', { hour12: false })
+}
+
 onMounted(async () => {
   loadBalance()
+  loadCallLogs()
   try {
     const cfg = await apiClient.getAIConfig()
     aiForm.value.baseUrl = cfg.baseUrl
@@ -392,6 +414,55 @@ function msgStyle(type: 'ok' | 'err') {
           <p v-else :style="{fontSize:13,color: balance?.error ? '#C50F1F' : '#616161',margin:0}">
             {{ balanceBusy ? '查询中…' : (balance?.error || '暂无余额信息') }}
           </p>
+        </div>
+
+        <div style="margin-top:20px;border-top:1px solid #E0E0E0;padding-top:16px">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <h4 style="margin:0;font-size:14px">调用记录与 Token 使用</h4>
+            <button :disabled="logsLoading" @click="loadCallLogs" style="padding:3px 10px;border:1px solid #D1D1D1;background:#FFFFFF;border-radius:4px;cursor:pointer">刷新</button>
+          </div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+            <div style="background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:10px 16px;min-width:130px">
+              <div style="font-size:11px;color:#616161">调用次数</div>
+              <div style="font-size:20px;font-weight:600;margin-top:4px">{{ logStats.count }}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:10px 16px;min-width:130px">
+              <div style="font-size:11px;color:#616161">Token 合计</div>
+              <div style="font-size:20px;font-weight:600;margin-top:4px">{{ logStats.tokens.toLocaleString() }}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:10px 16px;min-width:130px">
+              <div style="font-size:11px;color:#616161">估算费用（元）</div>
+              <div style="font-size:20px;font-weight:600;margin-top:4px">{{ logStats.cost.toFixed(4) }}</div>
+            </div>
+          </div>
+          <div style="overflow-x:auto;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px">
+            <table style="width:100%;border-collapse:collapse">
+              <thead style="background:#FAFAFA;color:#616161;font-size:12px">
+                <tr>
+                  <th style="text-align:left;padding:6px 12px;white-space:nowrap">时间</th>
+                  <th style="text-align:left;padding:6px 12px;white-space:nowrap">功能</th>
+                  <th style="text-align:left;padding:6px 12px;white-space:nowrap">模型</th>
+                  <th style="text-align:left;padding:6px 12px;white-space:nowrap">输入 token</th>
+                  <th style="text-align:left;padding:6px 12px;white-space:nowrap">输出 token</th>
+                  <th style="text-align:left;padding:6px 12px;white-space:nowrap">缓存 token</th>
+                  <th style="text-align:left;padding:6px 12px;white-space:nowrap">费用（元）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="l in callLogs" :key="l.id" style="border-top:1px solid #F0F0F0">
+                  <td style="padding:8px 12px;white-space:nowrap" :title="fmtTime(l.time)">{{ fmtTime(l.time) }}</td>
+                  <td style="padding:8px 12px;white-space:nowrap">{{ l.feature }}</td>
+                  <td style="padding:8px 12px;white-space:nowrap">{{ l.model }}</td>
+                  <td style="padding:8px 12px;white-space:nowrap">{{ l.promptTokens.toLocaleString() }}</td>
+                  <td style="padding:8px 12px;white-space:nowrap">{{ l.completionTokens.toLocaleString() }}</td>
+                  <td style="padding:8px 12px;white-space:nowrap">{{ l.cachedTokens.toLocaleString() }}</td>
+                  <td style="padding:8px 12px;white-space:nowrap">{{ l.cost.toFixed(4) }}</td>
+                </tr>
+                <tr v-if="!callLogs.length"><td colspan="7" style="padding:14px;text-align:center;color:#BDBDBD">{{ logsLoading ? '加载中…' : '暂无调用记录' }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="font-size:11px;color:#BDBDBD;margin:6px 0 0">费用按内置模型单价估算（元/百万 token），仅供参考。</p>
         </div>
       </section>
 

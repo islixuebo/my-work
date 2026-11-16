@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { apiClient } from '../api/client'
-import type { AIAccount, AIPerson, AIOverview, AIUnlockResult, AICallLog } from '../types'
+import type { AIAccount, AIPerson, AIOverview, AIUnlockResult } from '../types'
 
-const view = ref<'accounts' | 'people' | 'logs'>('accounts')
+const view = ref<'accounts' | 'people'>('accounts')
 const loading = ref(false)
 const msg = ref('')
 const msgType = ref<'ok' | 'err'>('ok')
@@ -28,10 +28,10 @@ const personUsage = ref({ sep: 0, oct: 0, est: 0 })
 
 const input: Record<string, string | number> = {
   width: '100%', boxSizing: 'border-box', padding: '6px 10px', border: '1px solid #D1D1D1',
-  borderRadius: 4, fontSize: 13, color: '#242424', background: '#FFFFFF', outline: 'none', fontFamily: 'inherit'
+  borderRadius: 4, fontSize: 12, color: '#242424', background: '#FFFFFF', outline: 'none', fontFamily: 'inherit'
 }
-const thStyle = { padding: '6px 12px', textAlign: 'left' as const, background: '#FAFAFA', color: '#616161', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' as const, borderBottom: '1px solid #E0E0E0' }
-const tdStyle = { padding: '8px 12px', borderTop: '1px solid #F0F0F0', whiteSpace: 'nowrap' as const, fontSize: 12, color: '#242424' }
+const thStyle = { padding: '8px 10px', textAlign: 'left' as const, background: '#FAFAFA', color: '#616161', fontSize: 11, whiteSpace: 'nowrap' as const }
+const tdStyle = { padding: '8px 10px', borderTop: '1px solid #F0F0F0', whiteSpace: 'nowrap' as const, fontSize: 11, color: '#242424', overflow: 'hidden' as const, textOverflow: 'ellipsis' as const }
 const card = { background: '#FFFFFF', border: '1px solid #E0E0E0', borderRadius: 8 }
 const overlay = { position: 'fixed' as const, inset: 0, background: 'rgba(0,0,0,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }
 const panel = { width: 'min(560px, 92vw)', maxHeight: '88vh', overflow: 'auto', background: '#FFFFFF', borderRadius: 8, boxShadow: '0 8px 16px rgba(0,0,0,.14), 0 0 2px rgba(0,0,0,.12)' }
@@ -42,7 +42,7 @@ const fieldLabel = { display: 'block', fontSize: 12, color: '#616161', fontWeigh
 
 function btn(primary = false, danger = false, small = false) {
   return {
-    padding: small ? '3px 10px' : '5px 14px', fontSize: 13, borderRadius: 4, cursor: 'pointer',
+    padding: small ? '3px 10px' : '5px 14px', fontSize: small ? 11 : 12, borderRadius: 4, cursor: 'pointer',
     border: primary ? 'none' : danger ? '1px solid #F1B9B9' : '1px solid #D1D1D1',
     background: danger ? '#FDF3F4' : primary ? '#0F6CBD' : '#FFFFFF',
     color: danger ? '#C50F1F' : primary ? '#FFFFFF' : '#242424', fontWeight: primary ? 600 : 400
@@ -50,9 +50,8 @@ function btn(primary = false, danger = false, small = false) {
 }
 function quotaPill(exhausted: boolean) {
   return {
-    padding: '2px 10px', borderRadius: 999, fontSize: 11, fontWeight: 600, cursor: 'pointer',
-    border: 'none', fontFamily: 'inherit',
-    background: exhausted ? '#FDF3F4' : '#F0FDF4', color: exhausted ? '#C50F1F' : '#0E700E'
+    border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit',
+    fontSize: 11, color: exhausted ? '#C50F1F' : '#0E700E'
   }
 }
 function setMsg(text: string, type: 'ok' | 'err' = 'ok') { msg.value = text; msgType.value = type }
@@ -75,6 +74,14 @@ const filteredAccounts = computed(() => data.value.accounts.filter(a =>
 const filteredPeople = computed(() => data.value.people.filter(p =>
   `${p.name} ${p.dept}`.toLowerCase().includes(personQuery.value.toLowerCase())))
 const selectedPerson = computed(() => data.value.people.find(p => p.id === selectedPersonId.value) || null)
+
+const aiKpi = computed(() => {
+  const exhausted = data.value.accounts.filter(a => a.quotaExhausted).length
+  const usage = data.value.usages
+    .filter(u => u.scope === 'account' && u.month === '2026-10')
+    .reduce((sum, u) => sum + u.value, 0)
+  return { accounts: data.value.accounts.length, exhausted, people: data.value.people.length, usage: usage.toFixed(1) }
+})
 
 function accountDept(account: string): string {
   const first = peopleOf(account)[0]
@@ -131,30 +138,6 @@ async function load() {
   }
 }
 onMounted(load)
-
-// —— 系统 AI 调用记录 ——
-const callLogs = ref<AICallLog[]>([])
-const logsLoading = ref(false)
-const logStats = computed(() => ({
-  count: callLogs.value.length,
-  tokens: callLogs.value.reduce((s, l) => s + l.totalTokens, 0),
-  cost: callLogs.value.reduce((s, l) => s + l.cost, 0),
-}))
-async function loadLogs() {
-  logsLoading.value = true
-  try {
-    callLogs.value = (await apiClient.aiCallLogs()).logs
-  } catch (e: any) {
-    setMsg('调用记录加载失败：' + e.message, 'err')
-  } finally {
-    logsLoading.value = false
-  }
-}
-function openLogs() { view.value = 'logs'; loadLogs() }
-function fmtTime(s: string) {
-  const d = new Date(s)
-  return isNaN(d.getTime()) ? s : d.toLocaleString('zh-CN', { hour12: false })
-}
 
 function selectPerson(p: AIPerson) {
   selectedPersonId.value = p.id
@@ -319,67 +302,44 @@ async function saveLinks() {
 
 <template>
   <div style="padding:20px 24px">
-    <div style="display:flex;align-items:center;gap:14px;margin-bottom:18px">
-      <h2 style="margin:0;font-size:18px;font-weight:600;color:#242424">AI 账号管理</h2>
-      <span style="padding:5px 12px;border-radius:999px;background:#EBF3FC;color:#0F6CBD;font-size:12px;font-weight:500">{{ data.accounts.length }} 账号 · {{ data.people.length }} 人 · {{ data.links.length }} 关系</span>
-      <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
-        <span v-if="unlocked" style="padding:5px 12px;border-radius:999px;background:#F0FDF4;color:#0E700E;font-size:12px;font-weight:600">已解锁 · {{ remainMin }} 分钟</span>
-        <span v-else-if="adminConfigured" style="padding:5px 12px;border-radius:999px;background:#FFF8F0;color:#BC4B00;font-size:12px;font-weight:600">未解锁</span>
-        <span v-else style="padding:5px 12px;border-radius:999px;background:#F5F5F5;color:#616161;font-size:12px">未设置管理密码</span>
-        <button v-if="!adminConfigured" :style="btn(false, false, true)" @click="openAdmin('set')">设置管理密码</button>
-        <button v-else-if="!unlocked" :style="btn(true, false, true)" @click="openAdmin('unlock')">输入管理密码</button>
-        <button v-else :style="btn(false, false, true)" @click="lock">锁定</button>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:16px">
+      <div v-for="(v,k) in [
+        { label:'账号总数', val:aiKpi.accounts, red:false },
+        { label:'额度已用完', val:aiKpi.exhausted, red:aiKpi.exhausted>0 },
+        { label:'使用人数', val:aiKpi.people, red:false },
+        { label:'十月用量(亿)', val:aiKpi.usage, red:false }
+      ]" :key="k"
+        :style="{background:v.red?'#FDF3F4':'#FFFFFF',border:'1px solid '+(v.red?'#F1B9B9':'#E0E0E0'),borderRadius:8,padding:'14px 16px'}">
+        <div style="font-size:11px;color:#616161">{{ v.label }}</div>
+        <div :style="{fontSize:20,fontWeight:600,marginTop:4,color:v.red?'#C50F1F':'#242424'}">{{ v.val }}</div>
       </div>
     </div>
-    <div v-if="msg" :style="{padding:'10px 14px',borderRadius:8,marginBottom:16,fontSize:13,background:msgType==='err'?'#FDF3F4':'#F0FDF4',color:msgType==='err'?'#C50F1F':'#0E700E',border:'1px solid '+(msgType==='err'?'#F1B9B9':'#BBF7D0')}">{{ msg }}</div>
-
-    <div style="display:flex;gap:2px;border-bottom:1px solid #E0E0E0;margin-bottom:18px">
-      <button :style="{padding:'8px 16px',border:'none',borderBottom:view==='accounts'?'2px solid #0F6CBD':'2px solid transparent',background:'transparent',color:view==='accounts'?'#0F6CBD':'#616161',fontWeight:view==='accounts'?600:400,marginBottom:-1}" @click="view='accounts'">账号管理</button>
-      <button :style="{padding:'8px 16px',border:'none',borderBottom:view==='people'?'2px solid #0F6CBD':'2px solid transparent',background:'transparent',color:view==='people'?'#0F6CBD':'#616161',fontWeight:view==='people'?600:400,marginBottom:-1}" @click="view='people'">按人查看</button>
-      <button :style="{padding:'8px 16px',border:'none',borderBottom:view==='logs'?'2px solid #0F6CBD':'2px solid transparent',background:'transparent',color:view==='logs'?'#0F6CBD':'#616161',fontWeight:view==='logs'?600:400,marginBottom:-1}" @click="openLogs">调用记录</button>
+    <div style="display:flex;align-items:flex-start;gap:14px;margin-bottom:16px">
+      <div>
+        <h2 style="margin:0;font-size:18px">AI 账号管理</h2>
+        <p style="margin:6px 0 0;font-size:12px;color:#616161">
+          <b style="color:#242424">{{ data.accounts.length }}</b> 个账号 · <b style="color:#242424">{{ data.people.length }}</b> 人 · <b style="color:#242424">{{ data.links.length }}</b> 条使用关系
+        </p>
+      </div>
+      <button :style="btn(false,false,true)" style="align-self:center" @click="load">{{ loading ? '同步中…' : '刷新' }}</button>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
+        <span v-if="unlocked" style="font-size:12px;color:#0E700E">已解锁 · 剩余 {{ remainMin }} 分钟</span>
+        <span v-else-if="adminConfigured" style="font-size:12px;color:#BC4B00">未解锁</span>
+        <span v-else style="font-size:12px;color:#616161">未设置管理密码</span>
+        <button v-if="!adminConfigured" :style="btn(false,false,true)" @click="openAdmin('set')">设置管理密码</button>
+        <button v-else-if="!unlocked" :style="btn(true,false,true)" @click="openAdmin('unlock')">输入管理密码</button>
+        <button v-else :style="btn(false,false,true)" @click="lock">锁定</button>
+      </div>
     </div>
+    <div v-if="msg" :style="{background:msgType==='err'?'#FDF3F4':'#F0FDF4',color:msgType==='err'?'#C50F1F':'#0E700E',border:'1px solid '+(msgType==='err'?'#F1B9B9':'#BBF7D0'),padding:'10px 14px',borderRadius:8,marginBottom:16,fontSize:12}">{{ msg }}</div>
 
-    <div v-if="view === 'logs'">
-      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">
-        <div :style="{...card,padding:'14px 16px',minWidth:150}">
-          <div style="font-size:11px;color:#616161">调用次数</div>
-          <div style="font-size:20px;font-weight:600;margin-top:4px">{{ logStats.count }}</div>
-        </div>
-        <div :style="{...card,padding:'14px 16px',minWidth:150}">
-          <div style="font-size:11px;color:#616161">Token 合计</div>
-          <div style="font-size:20px;font-weight:600;margin-top:4px">{{ logStats.tokens.toLocaleString() }}</div>
-        </div>
-        <div :style="{...card,padding:'14px 16px',minWidth:150}">
-          <div style="font-size:11px;color:#616161">估算费用（元）</div>
-          <div style="font-size:20px;font-weight:600;margin-top:4px">{{ logStats.cost.toFixed(4) }}</div>
-        </div>
-        <button :style="btn(false,false,true)" @click="loadLogs" :disabled="logsLoading">{{ logsLoading ? '加载中…' : '刷新' }}</button>
-      </div>
-      <div :style="{...card,overflow:'hidden'}">
-        <table style="width:100%;border-collapse:collapse">
-          <thead><tr>
-            <th :style="thStyle">时间</th><th :style="thStyle">功能</th><th :style="thStyle">模型</th>
-            <th :style="thStyle">输入 token</th><th :style="thStyle">输出 token</th><th :style="thStyle">缓存 token</th><th :style="thStyle">费用（元）</th>
-          </tr></thead>
-          <tbody>
-            <tr v-for="l in callLogs" :key="l.id">
-              <td :style="tdStyle" :title="fmtTime(l.time)">{{ fmtTime(l.time) }}</td>
-              <td :style="tdStyle">{{ l.feature }}</td>
-              <td :style="tdStyle">{{ l.model }}</td>
-              <td :style="tdStyle">{{ l.promptTokens.toLocaleString() }}</td>
-              <td :style="tdStyle">{{ l.completionTokens.toLocaleString() }}</td>
-              <td :style="tdStyle">{{ l.cachedTokens.toLocaleString() }}</td>
-              <td :style="tdStyle">{{ l.cost.toFixed(4) }}</td>
-            </tr>
-            <tr v-if="!callLogs.length"><td :style="tdStyle" colspan="7" style="text-align:center;color:#BDBDBD">{{ logsLoading ? '加载中…' : '暂无调用记录' }}</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p style="font-size:11px;color:#BDBDBD;margin-top:8px">费用按内置模型单价估算（元/百万 token），仅供参考。</p>
+    <div style="display:flex;gap:2px;border-bottom:1px solid #E0E0E0;margin-bottom:16px">
+      <button :style="{padding:'10px 18px',border:'none',borderBottom:view==='accounts'?'2px solid #0F6CBD':'2px solid transparent',background:'transparent',color:view==='accounts'?'#0F6CBD':'#616161',fontWeight:view==='accounts'?600:400,marginBottom:-1,cursor:'pointer',fontSize:12}" @click="view='accounts'">账号管理</button>
+      <button :style="{padding:'10px 18px',border:'none',borderBottom:view==='people'?'2px solid #0F6CBD':'2px solid transparent',background:'transparent',color:view==='people'?'#0F6CBD':'#616161',fontWeight:view==='people'?600:400,marginBottom:-1,cursor:'pointer',fontSize:12}" @click="view='people'">按人查看</button>
     </div>
 
     <div v-if="view === 'accounts'">
-      <div :style="{...card,display:'flex',gap:12,alignItems:'center',padding:'14px 16px',marginBottom:16}">
+      <div :style="{...card,display:'flex',gap:10,alignItems:'center',padding:'10px 14px',marginBottom:14}">
         <input v-model="accountQuery" placeholder="搜索账号 / 工具 / 负责人" :style="{ ...input, width: 280 }" />
         <select v-model="quotaFilter" :style="{ ...input, width: 150 }">
           <option value="all">全部额度状态</option>
@@ -401,10 +361,9 @@ async function saveLinks() {
           <tbody>
             <template v-for="g in accountGroups" :key="g.dept">
               <tr>
-                <td colspan="10" :style="{...tdStyle,background:'#EBF3FC',borderLeft:'3px solid #0F6CBD',fontWeight:600,fontSize:13,color:'#0C3B5E',cursor:'pointer',paddingLeft:12}" @click="toggleAccountGroup(g.dept)">
-                  {{ g.dept }}
-                  <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:8px;border-radius:4px;background:#EBF3FC;color:#0F6CBD;font-size:11px;font-weight:600">{{ accountGroupsOpen.has(g.dept) ? '▾' : '▸' }}</span>
-                  <span style="color:#616161;font-weight:400;margin-left:10px;font-size:12px">{{ g.items.length }} 个账号</span>
+                <td colspan="10" :style="{...tdStyle,background:'#F5F5F5',color:'#0F6CBD',fontWeight:600,cursor:'pointer'}" @click="toggleAccountGroup(g.dept)">
+                  {{ g.dept }} <span style="color:#BDBDBD;font-weight:400;margin-left:6px">{{ accountGroupsOpen.has(g.dept) ? '▾' : '▸' }}</span>
+                  <span style="color:#BDBDBD;font-weight:400;margin-left:10px">{{ g.items.length }} 个账号</span>
                 </td>
               </tr>
               <tr v-for="a in g.items" v-show="accountGroupsOpen.has(g.dept)" :key="a.id">
@@ -438,21 +397,20 @@ async function saveLinks() {
       <div :style="{...card,width:320,padding:12,flexShrink:0}">
         <div style="display:flex;gap:8px;margin-bottom:12px">
           <input v-model="personQuery" placeholder="搜索姓名 / 所室" :style="input" />
-          <button :style="{...btn(true,false,true),whiteSpace:'nowrap',flexShrink:0}" @click="openPerson()">＋ 新增</button>
+          <button :style="{...btn(true,false,true),whiteSpace:'nowrap',flexShrink:0}" @click="openPerson()">+ 新增</button>
         </div>
         <template v-for="g in peopleGroups" :key="g.dept">
           <div @click="toggleDeptGroup(g.dept)"
-            :style="{padding:'9px 10px',cursor:'pointer',borderRadius:4,fontWeight:600,fontSize:13,color:'#0C3B5E',background:'#EBF3FC',borderLeft:'3px solid #0F6CBD',marginBottom:4}">
-            {{ g.dept }}
-            <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:8px;border-radius:4px;background:#EBF3FC;color:#0F6CBD;font-size:11px">{{ deptGroupsOpen.has(g.dept) ? '▾' : '▸' }}</span>
-            <span style="color:#616161;font-weight:400;font-size:12px;margin-left:6px">{{ g.items.length }}</span>
+            :style="{padding:'6px 10px',cursor:'pointer',fontWeight:600,fontSize:12,color:'#0F6CBD',background:'#F5F5F5',marginBottom:2}">
+            {{ g.dept }} <span style="color:#BDBDBD;font-weight:400;margin-left:6px">{{ deptGroupsOpen.has(g.dept) ? '▾' : '▸' }}</span>
+            <span style="color:#BDBDBD;font-weight:400;margin-left:6px">{{ g.items.length }}</span>
           </div>
           <template v-if="deptGroupsOpen.has(g.dept)">
             <div v-for="p in g.items" :key="p.id">
               <div @click="selectPerson(p)"
-                :style="{padding:'8px 10px 8px 24px',cursor:'pointer',borderRadius:4,fontSize:13,color:'#242424',background:p.id===selectedPersonId?'#EBF3FC':'transparent',borderLeft:p.id===selectedPersonId?'3px solid #0F6CBD':'3px solid transparent',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}">
+                :style="{padding:'6px 10px 6px 22px',cursor:'pointer',fontSize:11,color:'#242424',background:p.id===selectedPersonId?'#F5F5F5':'transparent',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}">
                 {{ p.name }}
-                <span @click.stop="togglePersonGroup(p.name)" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:6px;border-radius:4px;background:#F5F5F5;color:#616161;font-size:10px;cursor:pointer">{{ personGroupsOpen.has(p.name) ? '▾' : '▸' }}</span>
+                <span @click.stop="togglePersonGroup(p.name)" style="color:#BDBDBD;margin-left:6px;cursor:pointer">{{ personGroupsOpen.has(p.name) ? '▾' : '▸' }}</span>
               </div>
               <div v-if="personGroupsOpen.has(p.name)" style="padding:2px 0 6px 38px">
                 <div v-for="acc in accountsOf(p.name)" :key="acc"
@@ -464,49 +422,49 @@ async function saveLinks() {
         </template>
         <div v-if="!peopleGroups.length" style="padding:12px;color:#BDBDBD;font-size:12px">无匹配人员</div>
       </div>
-      <div v-if="selectedPerson" :style="{...card,flex:1,padding:24,minWidth:0}">
-        <div :style="{display:'flex',alignItems:'center',gap:12,marginBottom:20,paddingBottom:14,borderBottom:'1px solid #F0F0F0'}">
-          <h3 style="margin:0;font-size:14px;font-weight:600;color:#0F6CBD">{{ selectedPerson.name }}</h3>
-          <span style="padding:4px 10px;border-radius:999px;background:#F5F5F5;color:#616161;font-size:12px">{{ selectedPerson.dept }}</span>
+      <div v-if="selectedPerson" :style="{...card,flex:1,padding:18,minWidth:0}">
+        <div :style="{display:'flex',alignItems:'center',gap:12,marginBottom:14,paddingBottom:12,borderBottom:'1px solid #F0F0F0'}">
+          <h3 style="margin:0;font-size:14px;font-weight:600;color:#242424">{{ selectedPerson.name }}</h3>
+          <span style="color:#616161;font-size:12px">{{ selectedPerson.dept }}</span>
           <button :style="btn(false,false,true)" style="margin-left:auto" @click="openPerson(selectedPerson)">编辑</button>
           <button :style="btn(false,true,true)" @click="removePerson(selectedPerson)">删除</button>
         </div>
-        <h4 style="font-size:13px;font-weight:600;color:#242424;margin:0 0 10px">使用的账号（{{ accountsOf(selectedPerson.name).length }}）</h4>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px">
+        <h4 style="font-size:13px;font-weight:600;color:#242424;margin:0 0 8px">使用的账号（{{ accountsOf(selectedPerson.name).length }}）</h4>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">
           <span v-for="acc in accountsOf(selectedPerson.name)" :key="acc"
-            style="padding:6px 12px;background:#EBF3FC;border:1px solid #E0E0E0;border-radius:999px;font-size:12px;color:#0F6CBD;font-weight:500">{{ acc }}</span>
-          <button :style="btn(false,false,true)" @click="openLinks('person', selectedPerson)">＋ 添加 / 移除</button>
+            style="display:inline-block;margin-right:14px;font-size:11px;color:#0F6CBD">{{ acc }}</span>
+          <button :style="btn(false,false,true)" @click="openLinks('person', selectedPerson)">+ 添加 / 移除</button>
         </div>
-        <h4 style="font-size:13px;font-weight:600;color:#242424;margin:0 0 12px">Token 用量（亿 token）</h4>
+        <h4 style="font-size:13px;font-weight:600;color:#242424;margin:0 0 8px">Token 用量（亿 token）</h4>
         <div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
-          <label :style="{...fieldLabel,width:130}">九月<input v-model.number="personUsage.sep" type="number" step="0.01" :style="{...input,marginTop:7}" /></label>
-          <label :style="{...fieldLabel,width:130}">十月<input v-model.number="personUsage.oct" type="number" step="0.01" :style="{...input,marginTop:7}" /></label>
-          <label :style="{...fieldLabel,width:130}">预计每月<input v-model.number="personUsage.est" type="number" step="0.01" :style="{...input,marginTop:7}" /></label>
+          <label :style="{...fieldLabel,width:130}">九月<input v-model.number="personUsage.sep" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
+          <label :style="{...fieldLabel,width:130}">十月<input v-model.number="personUsage.oct" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
+          <label :style="{...fieldLabel,width:130}">预计每月<input v-model.number="personUsage.est" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
           <button :style="btn(true)" @click="savePersonUsage">保存用量</button>
         </div>
       </div>
-      <div v-else :style="{...card,flex:1,padding:40,textAlign:'center',color:'#BDBDBD',fontSize:13}">请选择左侧人员</div>
+      <div v-else :style="{...card,flex:1,padding:40,textAlign:'center',color:'#BDBDBD',fontSize:12}">请选择左侧人员</div>
     </div>
 
     <div v-if="accountDlg.open" :style="overlay" @click.self="accountDlg.open = false">
       <div :style="panel">
         <div :style="dlgHead">{{ accountDlg.id ? '编辑账号' : '新增账号' }}</div>
         <div :style="dlgBody">
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px 20px">
-            <label :style="fieldLabel">账号<input v-model="accountDlg.account" :disabled="!!accountDlg.id" :style="{...input,marginTop:7}" /></label>
-            <label :style="fieldLabel">工具 / 套餐<select v-model="accountDlg.tool" :style="{...input,marginTop:7}">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 16px">
+            <label :style="fieldLabel">账号<input v-model="accountDlg.account" :disabled="!!accountDlg.id" :style="{...input,marginTop:6}" /></label>
+            <label :style="fieldLabel">工具 / 套餐<select v-model="accountDlg.tool" :style="{...input,marginTop:6}">
               <option>Cursor Pro</option><option>Cursor Pro+</option><option>Cursor Ultra</option><option>ChatGPT Plus</option>
             </select></label>
-            <label :style="fieldLabel">负责人（账号管理员）<input v-model="accountDlg.owner" :style="{...input,marginTop:7}" placeholder="填写姓名" /></label>
+            <label :style="fieldLabel">负责人（账号管理员）<input v-model="accountDlg.owner" :style="{...input,marginTop:6}" placeholder="填写姓名" /></label>
             <div :style="{display:'flex',alignItems:'center',gap:9,paddingTop:20}">
               <input type="checkbox" v-model="accountDlg.quotaExhausted" style="width:16px;height:16px;accentColor:#0F6CBD" />
               <span :style="fieldLabel">额度已用完</span>
             </div>
-            <label :style="fieldLabel">密码（留空表示不修改）<input v-model="accountDlg.password" type="password" :style="{...input,marginTop:7}" /></label>
-            <label :style="fieldLabel">备注<input v-model="accountDlg.note" :style="{...input,marginTop:7}" placeholder="可选" /></label>
-            <label :style="fieldLabel">九月用量（亿）<input v-model.number="accountDlg.sep" type="number" step="0.01" :style="{...input,marginTop:7}" /></label>
-            <label :style="fieldLabel">十月用量（亿）<input v-model.number="accountDlg.oct" type="number" step="0.01" :style="{...input,marginTop:7}" /></label>
-            <label :style="fieldLabel">预计每月（亿）<input v-model.number="accountDlg.est" type="number" step="0.01" :style="{...input,marginTop:7}" /></label>
+            <label :style="fieldLabel">密码（留空表示不修改）<input v-model="accountDlg.password" type="password" :style="{...input,marginTop:6}" /></label>
+            <label :style="fieldLabel">备注<input v-model="accountDlg.note" :style="{...input,marginTop:6}" placeholder="可选" /></label>
+            <label :style="fieldLabel">九月用量（亿）<input v-model.number="accountDlg.sep" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
+            <label :style="fieldLabel">十月用量（亿）<input v-model.number="accountDlg.oct" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
+            <label :style="fieldLabel">预计每月（亿）<input v-model.number="accountDlg.est" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
           </div>
         </div>
         <div :style="dlgFoot">
@@ -520,8 +478,8 @@ async function saveLinks() {
       <div :style="{...panel,width:440}">
         <div :style="dlgHead">{{ personDlg.id ? '编辑人员' : '新增人员' }}</div>
         <div :style="{...dlgBody,display:'grid',gap:16}">
-          <label :style="fieldLabel">姓名<input v-model="personDlg.name" :disabled="!!personDlg.id" :style="{...input,marginTop:7}" /></label>
-          <label :style="fieldLabel">所室<input v-model="personDlg.dept" :style="{...input,marginTop:7}" /></label>
+          <label :style="fieldLabel">姓名<input v-model="personDlg.name" :disabled="!!personDlg.id" :style="{...input,marginTop:6}" /></label>
+          <label :style="fieldLabel">所室<input v-model="personDlg.dept" :style="{...input,marginTop:6}" /></label>
         </div>
         <div :style="dlgFoot">
           <button :style="btn()" @click="personDlg.open = false">取消</button>

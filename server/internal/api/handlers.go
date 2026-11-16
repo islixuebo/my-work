@@ -68,7 +68,7 @@ func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
 		docs = append(docs, store.IssueDoc{
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
-			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System, Version: i.Version,
 			Raw: i.RawMap(),
 		})
 	}
@@ -92,7 +92,7 @@ func (h *Handler) sprintIssuesFromCache(sprintID int) ([]jira.Issue, error) {
 		issues = append(issues, jira.Issue{
 			Key: d.Key, Project: d.Project, Summary: d.Summary, Type: d.Type, Status: d.Status,
 			StatusCategory: d.StatusCategory, Priority: d.Priority, Assignee: d.Assignee, Reporter: d.Reporter,
-			Duedate: d.Duedate, DeliveryDate: d.DeliveryDate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System,
+			Duedate: d.Duedate, DeliveryDate: d.DeliveryDate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System, Version: d.Version,
 		})
 	}
 	return issues, nil
@@ -116,7 +116,7 @@ func (h *Handler) reconcileCurrentIssues(ctx context.Context, baseline []store.I
 		return jira.Issue{
 			Key: d.Key, Project: d.Project, Summary: d.Summary, Type: d.Type, Status: d.Status,
 			StatusCategory: d.StatusCategory, Priority: d.Priority, Assignee: d.Assignee, Reporter: d.Reporter,
-			Duedate: d.Duedate, DeliveryDate: d.DeliveryDate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System,
+			Duedate: d.Duedate, DeliveryDate: d.DeliveryDate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System, Version: d.Version,
 		}
 	}
 	for _, d := range docs {
@@ -243,7 +243,7 @@ func (h *Handler) CreateBaseline(c *gin.Context) {
 		docs = append(docs, store.IssueDoc{
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
-			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System, Version: i.Version,
 			Raw: i.RawMap(),
 		})
 	}
@@ -733,6 +733,109 @@ func (h *Handler) RiskAIAnalysis(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"analysis": analysis})
 }
 
+// PublishRelease 发布版本：只接受已完成需求，回写 JIRA fixVersions 并留本地发布记录。
+func (h *Handler) PublishRelease(c *gin.Context) {
+	var body struct {
+		Project   string   `json:"project"`
+		Version   string   `json:"version"`
+		IssueKeys []string `json:"issueKeys"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	body.Version = strings.TrimSpace(body.Version)
+	if body.Project == "" || body.Version == "" || len(body.IssueKeys) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "项目、版本号、需求列表必填"})
+		return
+	}
+	docs, err := h.st.GetIssuesByKeys(context.Background(), body.IssueKeys)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	byKey := make(map[string]store.IssueDoc, len(docs))
+	for _, d := range docs {
+		byKey[d.Key] = d
+	}
+	invalid := make([]string, 0)
+	for _, key := range body.IssueKeys {
+		d, ok := byKey[key]
+		if !ok || d.StatusCategory != "done" {
+			invalid = append(invalid, key)
+		}
+	}
+	if len(invalid) > 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "仅已完成的需求可以发布", "keys": invalid})
+		return
+	}
+	versions, err := h.jc.ListVersions(body.Project)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "读取 JIRA 版本列表失败: " + err.Error()})
+		return
+	}
+	versionID := ""
+	for _, v := range versions {
+		if v.Name == body.Version {
+			versionID = v.ID
+			break
+		}
+	}
+	if versionID == "" {
+		created, err := h.jc.CreateVersion(body.Project, body.Version)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"ok": false, "error": "创建 JIRA 版本失败: " + err.Error()})
+			return
+		}
+		versionID = created.ID
+	}
+	failed := make([]string, 0)
+	for _, key := range body.IssueKeys {
+		if err := h.jc.UpdateFields(key, map[string]any{
+			"fixVersions": []map[string]string{{"id": versionID}},
+		}); err != nil {
+			failed = append(failed, key+": "+err.Error())
+		}
+	}
+	if len(failed) > 0 {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "部分需求回写 JIRA 失败", "failed": failed})
+		return
+	}
+	rec := store.Release{
+		Project: body.Project, Version: body.Version, IssueKeys: body.IssueKeys,
+		Count: len(body.IssueKeys), ReleasedAt: time.Now(),
+	}
+	if err := h.st.SaveRelease(context.Background(), rec); err != nil {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "JIRA 已回写，但本地发布记录保存失败: " + err.Error()})
+		return
+	}
+	// 回写后立即刷新大表快照，让「版本」列即时可见。
+	if refreshed, err := h.jc.IssuesByKeys(body.IssueKeys); err == nil {
+		updates := make([]store.IssueDoc, 0, len(refreshed))
+		for _, i := range refreshed {
+			updates = append(updates, store.IssueDoc{
+				Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
+				StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
+				Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey,
+				SprintID: i.SprintID, System: i.System, Version: i.Version, Raw: i.RawMap(),
+			})
+		}
+		_ = h.st.UpsertIssues(context.Background(), updates)
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "version": body.Version, "count": len(body.IssueKeys)})
+}
+
+// ListReleaseRecords 返回最近的发布记录。
+func (h *Handler) ListReleaseRecords(c *gin.Context) {
+	limit, _ := strconv.ParseInt(c.Query("limit"), 10, 64)
+	records, err := h.st.ListReleases(context.Background(), c.Query("project"), limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"records": records})
+}
+
 // HomeSummary 首页总览：当前周 KPI + 重点关注任务实时详情。
 func (h *Handler) HomeSummary(c *gin.Context) {
 	// 与我相关清单（按配置：状态/报告人/经办人），与 Sprint 无关，无论有无当前周都返回
@@ -821,7 +924,7 @@ func issueOut(docs []store.IssueDoc) []gin.H {
 			"key": d.Key, "project": d.Project, "summary": d.Summary, "type": d.Type,
 			"status": d.Status, "statusCategory": d.StatusCategory, "priority": d.Priority,
 			"assignee": d.Assignee, "reporter": d.Reporter, "duedate": d.Duedate, "deliveryDate": d.DeliveryDate, "parentKey": d.ParentKey, "epicKey": d.EpicKey, "sprintId": d.SprintID,
-			"system": d.System,
+			"system": d.System, "version": d.Version,
 		})
 	}
 	return out
@@ -999,7 +1102,7 @@ func (h *Handler) GetIssue(c *gin.Context) {
 		"status": d.Status, "statusCategory": d.StatusCategory, "priority": d.Priority,
 		"assignee": d.Assignee, "reporter": d.Reporter, "duedate": d.Duedate,
 		"deliveryDate": d.DeliveryDate, "parentKey": d.ParentKey,
-		"epicKey": d.EpicKey, "sprintId": d.SprintID, "system": d.System,
+		"epicKey": d.EpicKey, "sprintId": d.SprintID, "system": d.System, "version": d.Version,
 		"created": created, "updated": updated, "creator": creator, "description": desc,
 	})
 }
@@ -1102,7 +1205,7 @@ func (h *Handler) UpdateIssue(c *gin.Context) {
 	docs := []store.IssueDoc{{
 		Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 		StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
-		Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+		Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System, Version: i.Version,
 		Raw: i.RawMap(),
 	}}
 	if err := h.st.UpsertIssues(context.Background(), docs); err != nil {
@@ -1116,7 +1219,7 @@ func (h *Handler) UpdateIssue(c *gin.Context) {
 			"status": i.Status, "statusCategory": i.StatusCategory, "priority": i.Priority,
 			"assignee": i.Assignee, "reporter": i.Reporter, "duedate": i.Duedate,
 			"deliveryDate": i.DeliveryDate, "parentKey": i.ParentKey,
-			"epicKey": i.EpicKey, "sprintId": i.SprintID, "system": i.System,
+			"epicKey": i.EpicKey, "sprintId": i.SprintID, "system": i.System, "version": i.Version,
 		},
 	})
 }
@@ -1331,6 +1434,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/ai/models", h.ListAIModels)
 	r.GET("/api/ai/balance", h.AIBalance)
 	r.GET("/api/ai/logs", h.AILogs)
+	r.POST("/api/releases", h.PublishRelease)
+	r.GET("/api/releases", h.ListReleaseRecords)
 	r.POST("/api/sprints/:id/report", h.GenerateReport)
 	r.POST("/api/ai/epic-summary", h.EpicAISummary)
 	r.POST("/api/ai/risk-analysis/:id", h.RiskAIAnalysis)
@@ -1355,4 +1460,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/ai/admin/status", h.AIAdminStatus)
 	r.POST("/api/ai/admin/password", h.SetAIAdminPassword)
 	r.POST("/api/ai/admin/unlock", h.UnlockAIAdmin)
+	r.GET("/api/users", h.ListUsers)
+	r.POST("/api/users", h.CreateUser)
+	r.PUT("/api/users/:id", h.UpdateUser)
+	r.DELETE("/api/users/:id", h.DeleteUser)
 }

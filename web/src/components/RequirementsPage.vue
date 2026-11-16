@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, inject, onMounted, type Ref } from 'vue'
 import { apiClient, jqlSearchUrl } from '../api/client'
-import type { Issue, JiraConfig } from '../types'
+import type { Issue, JiraConfig, Release } from '../types'
 import MultiSelect from './MultiSelect.vue'
 import EditIssueDialog from './EditIssueDialog.vue'
 import DateRange from './DateRange.vue'
@@ -178,6 +178,51 @@ async function load() {
 
 onMounted(load)
 
+// —— 发布版本（仅已完成需求，回写 JIRA fixVersions）——
+const releaseOpen = ref(false)
+const releaseVersion = ref('')
+const releaseSelected = ref<string[]>([])
+const releaseBusy = ref(false)
+const releaseMsg = ref('')
+const releaseRecords = ref<Release[]>([])
+const completedIssues = computed(() => issues.value.filter(i => i.statusCategory === 'done'))
+
+async function loadReleaseRecords() {
+  try {
+    releaseRecords.value = (await apiClient.listReleases('SDCDN', 10)).records
+  } catch { /* ignore */ }
+}
+
+function openRelease() {
+  releaseMsg.value = ''
+  releaseSelected.value = completedIssues.value.map(i => i.key)
+  releaseOpen.value = true
+  loadReleaseRecords()
+}
+
+async function submitRelease() {
+  const version = releaseVersion.value.trim()
+  if (!version) { releaseMsg.value = '请输入版本号'; return }
+  if (!releaseSelected.value.length) { releaseMsg.value = '请至少选择一条已完成需求'; return }
+  releaseBusy.value = true
+  releaseMsg.value = ''
+  try {
+    const r = await apiClient.publishRelease({ project: 'SDCDN', version, issueKeys: releaseSelected.value })
+    if (!r.ok) {
+      releaseMsg.value = r.error || '发布失败'
+      if (r.failed?.length) releaseMsg.value += '：' + r.failed.join('；')
+      return
+    }
+    releaseOpen.value = false
+    releaseVersion.value = ''
+    await load()
+  } catch (e: any) {
+    releaseMsg.value = '发布失败：' + e.message
+  } finally {
+    releaseBusy.value = false
+  }
+}
+
 const columns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'summary', t: '标题', w: 0 },
@@ -186,6 +231,7 @@ const columns = [
   { k: 'status', t: '状态', w: 130 },
   { k: 'assignee', t: '经办人', w: 110 },
   { k: 'deliveryDate', t: '交付日', w: 100 },
+  { k: 'version', t: '版本', w: 110 },
   { k: 'ops', t: '操作', w: 90 },
 ]
 </script>
@@ -221,6 +267,7 @@ const columns = [
       <button :disabled="loading" @click="load" style="padding:3px 10px;border:1px solid #D1D1D1;background:#FFFFFF;border-radius:4px;cursor:pointer;font-size:11px">
         {{ loading ? '同步中…' : '刷新' }}
       </button>
+      <button @click="openRelease" style="padding:5px 14px;border:none;background:#0F6CBD;color:#FFFFFF;border-radius:4px;cursor:pointer">发布版本</button>
       <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="margin-left:auto;color:#0F6CBD;font-size:12px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
     </div>
 
@@ -284,6 +331,7 @@ const columns = [
             </td>
             <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
             <td :title="row.it.deliveryDate || '-'" style="padding:8px 10px;white-space:nowrap">{{ row.it.deliveryDate || '-' }}</td>
+            <td :title="row.it.version || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#0F6CBD">{{ row.it.version || '-' }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
               <button @click="toggleFocus(row.it.key)" :title="focusSet.has(row.it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#D97706;font-size:13px">{{ focusSet.has(row.it.key) ? '★' : '☆' }}</button>
               <button @click="editing = row.it" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#0F6CBD;font-size:13px;margin-left:6px">✎</button>
@@ -291,6 +339,68 @@ const columns = [
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div v-if="releaseOpen" style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:50">
+      <div style="width:min(760px,92vw);max-height:88vh;overflow:auto;background:#FFFFFF;border-radius:8px;box-shadow:0 8px 16px rgba(0,0,0,.14),0 0 2px rgba(0,0,0,.12);display:flex;flex-direction:column">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #E0E0E0">
+          <h3 style="margin:0;font-size:14px;font-weight:600;color:#0F6CBD">发布版本</h3>
+          <button @click="releaseOpen = false" style="border:none;background:none;cursor:pointer;color:#BDBDBD;font-size:14px">✕</button>
+        </div>
+        <div style="padding:16px 20px">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+            <label style="font-size:12px;color:#616161">版本号</label>
+            <input v-model="releaseVersion" placeholder="如：25H2 / WK2548" style="flex:1" />
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+            <span style="font-size:12px;color:#616161">已完成需求（默认全部选中，共 {{ completedIssues.length }} 条）</span>
+            <span>
+              <button @click="releaseSelected = completedIssues.map(i => i.key)" style="border:none;background:none;color:#0F6CBD;cursor:pointer;font-size:12px">全选</button>
+              <button @click="releaseSelected = []" style="border:none;background:none;color:#616161;cursor:pointer;font-size:12px;margin-left:8px">取消全选</button>
+            </span>
+          </div>
+          <div style="max-height:300px;overflow:auto;border:1px solid #E0E0E0;border-radius:8px">
+            <table style="width:100%;border-collapse:collapse">
+              <thead style="background:#FAFAFA;color:#616161;font-size:12px;position:sticky;top:0">
+                <tr>
+                  <th style="width:46px;text-align:center;padding:6px 10px"></th>
+                  <th style="text-align:left;padding:6px 10px">Key</th>
+                  <th style="text-align:left;padding:6px 10px">标题</th>
+                  <th style="text-align:left;padding:6px 10px">系统</th>
+                  <th style="text-align:left;padding:6px 10px">当前版本</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="i in completedIssues" :key="i.key" style="border-top:1px solid #F0F0F0">
+                  <td style="text-align:center;padding:6px 10px"><input type="checkbox" :value="i.key" v-model="releaseSelected" /></td>
+                  <td style="padding:6px 10px;white-space:nowrap;color:#0F6CBD">{{ i.key }}</td>
+                  <td :title="i.summary" style="padding:6px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px">{{ i.summary }}</td>
+                  <td style="padding:6px 10px;white-space:nowrap">{{ i.system || '-' }}</td>
+                  <td style="padding:6px 10px;white-space:nowrap">{{ i.version || '-' }}</td>
+                </tr>
+                <tr v-if="!completedIssues.length"><td colspan="5" style="padding:16px;text-align:center;color:#BDBDBD">暂无已完成需求</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-if="releaseMsg" style="font-size:12px;color:#C50F1F;margin:8px 0 0">{{ releaseMsg }}</p>
+
+          <div v-if="releaseRecords.length" style="margin-top:16px;border-top:1px solid #E0E0E0;padding-top:12px">
+            <div style="font-size:12px;color:#616161;margin-bottom:6px">最近发布</div>
+            <div v-for="r in releaseRecords" :key="r.id" style="display:flex;gap:12px;font-size:12px;padding:4px 0;color:#242424">
+              <span style="color:#0F6CBD;font-weight:600">{{ r.version }}</span>
+              <span>{{ r.count }} 条</span>
+              <span style="color:#BDBDBD">{{ new Date(r.releasedAt).toLocaleString('zh-CN', { hour12: false }) }}</span>
+              <span style="color:#BDBDBD;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.issueKeys.join('、') }}</span>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;padding:12px 20px;border-top:1px solid #E0E0E0">
+          <button @click="releaseOpen = false" style="padding:5px 14px;border:none;background:transparent;cursor:pointer">取消</button>
+          <button :disabled="releaseBusy" @click="submitRelease" style="padding:5px 14px;border:none;background:#0F6CBD;color:#FFFFFF;border-radius:4px;cursor:pointer">
+            {{ releaseBusy ? '发布中…' : '确认发布' }}
+          </button>
+        </div>
+      </div>
     </div>
 
     <EditIssueDialog :issue="editing" @closed="onEdited" />

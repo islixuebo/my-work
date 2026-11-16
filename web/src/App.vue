@@ -10,6 +10,7 @@ import RequirementsPage from './components/RequirementsPage.vue'
 import ConfigPage from './components/ConfigPage.vue'
 import MeetingPage from './components/MeetingPage.vue'
 import AiAccountsPage from './components/AiAccountsPage.vue'
+import UsersPage from './components/UsersPage.vue'
 import type { JiraConfig } from './types'
 import { apiClient } from './api/client'
 import { installCellTip } from './utils/cellTip'
@@ -103,6 +104,10 @@ function menuBtn(active: boolean, indent = false) {
           :style="menuBtn(tab==='meeting')"
         >会议管理</button>
         <button
+          @click="goTab('users')"
+          :style="menuBtn(tab==='users')"
+        >用户管理</button>
+        <button
           @click="goTab('aiaccounts')"
           :style="menuBtn(tab==='aiaccounts')"
         >AI账号管理</button>
@@ -118,6 +123,7 @@ function menuBtn(active: boolean, indent = false) {
         <DigitalProjectsPage v-else-if="tab==='digital'" />
         <RequirementsPage v-else-if="tab==='requirements'" />
         <MeetingPage v-else-if="tab==='meeting'" />
+        <UsersPage v-else-if="tab==='users'" />
         <AiAccountsPage v-else-if="tab==='aiaccounts'" />
         <ConfigPage v-else :config="config" @saved="onSaved" />
       </main>

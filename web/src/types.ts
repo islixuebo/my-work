@@ -23,6 +23,7 @@ export interface Issue {
   epicKey: string
   sprintId: number
   system: string
+  version?: string
 }
 
 export interface KPI {
@@ -195,6 +196,15 @@ export interface AIUsage {
   value: number
 }
 
+export interface Release {
+  id: string
+  project: string
+  version: string
+  issueKeys: string[]
+  count: number
+  releasedAt: string
+}
+
 export interface AICallLog {
   id: string
   time: string
@@ -225,4 +235,20 @@ export interface AIUnlockResult {
   ok: boolean
   token: string
   expiresAt: string
+}
+
+export interface User {
+  id: string
+  username: string
+  displayName: string
+  source: 'local' | 'domain'
+  domain: string
+  email: string
+  dept: string
+  role: 'admin' | 'user'
+  enabled: boolean
+  note: string
+  passwordSet: boolean
+  createdAt: string
+  updatedAt: string
 }

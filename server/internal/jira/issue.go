@@ -36,6 +36,7 @@ type Issue struct {
 	EpicKey        string          `json:"epicKey"`
 	SprintID       int             `json:"sprintId"`
 	System         string          `json:"system"`
+	Version        string          `json:"version"`       // fixVersions 版本名，多个用「、」连接
 	Raw            json.RawMessage `json:"raw,omitempty"` // JIRA 完整 fields 原始 JSON（所有字段）
 }
 
@@ -84,6 +85,22 @@ type issueFields struct {
 	Epic         json.RawMessage `json:"customfield_10107"`
 	Sprint       json.RawMessage `json:"customfield_10108"`
 	System       json.RawMessage `json:"customfield_10348"`
+	FixVersions  []struct {
+		Name string `json:"name"`
+	} `json:"fixVersions"`
+}
+
+// versionNames 拼接 fixVersions 名称。
+func versionNames(vs []struct {
+	Name string `json:"name"`
+}) string {
+	names := make([]string, 0, len(vs))
+	for _, v := range vs {
+		if v.Name != "" {
+			names = append(names, v.Name)
+		}
+	}
+	return strings.Join(names, "、")
 }
 
 // parentKeyOf 提取父任务 key（{"id":"...","key":"XXX-1",...}）。
@@ -243,6 +260,40 @@ type Priority struct {
 	Name string `json:"name"`
 }
 
+// JiraVersion 是项目版本（fixVersions 用 ID 回写）。
+type JiraVersion struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ListVersions 返回项目已有版本列表。
+func (c *Client) ListVersions(project string) ([]JiraVersion, error) {
+	b, err := c.do("/rest/api/2/project/"+url.PathEscape(project)+"/versions", nil)
+	if err != nil {
+		return nil, err
+	}
+	var vs []JiraVersion
+	if err := json.Unmarshal(b, &vs); err != nil {
+		return nil, fmt.Errorf("解析版本列表失败: %w", err)
+	}
+	return vs, nil
+}
+
+// CreateVersion 在项目中创建版本，返回带 ID 的版本对象。
+func (c *Client) CreateVersion(project, name string) (*JiraVersion, error) {
+	b, err := c.doJSON(http.MethodPost, "/rest/api/2/version", map[string]any{
+		"project": project, "name": name, "description": "由个人工作台发布版本功能创建",
+	})
+	if err != nil {
+		return nil, err
+	}
+	var v JiraVersion
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, fmt.Errorf("解析新建版本失败: %w", err)
+	}
+	return &v, nil
+}
+
 // AssignableUsers 返回任务可分配的用户（经办人选择用）。
 // JIRA Server 该接口不支持 startAt 分页（每页返回相同结果），改用 username 服务端过滤。
 // 项目内搜不到时回退 JIRA 全局用户搜索（user/picker，对显示名/中文匹配更友好），
@@ -344,6 +395,7 @@ func (c *Client) searchJQL(jql string) ([]Issue, error) {
 				EpicKey:        epicKeyOf(f.Epic),
 				SprintID:       sprintIDOf(f.Sprint),
 				System:         systemOf(f.System),
+				Version:        versionNames(f.FixVersions),
 				Raw:            it.Fields,
 			})
 		}

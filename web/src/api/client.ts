@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo, Release, User } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 let syncInFlight: Promise<{ ok: boolean; updated: number; full: boolean }> | null = null
@@ -252,5 +252,14 @@ export const apiClient = {
     send<AIUsage>('/api/ai/usages', 'POST', { scope, key, month, value }),
   aiDeleteUsage: (id: string) => send<{ ok: boolean }>(`/api/ai/usages/${encodeURIComponent(id)}`, 'DELETE'),
   aiBalance: () => get<{ ok: boolean; error?: string; infos: AIBalanceInfo[] }>('/api/ai/balance'),
-  aiCallLogs: (limit = 200) => get<{ logs: AICallLog[] }>(`/api/ai/logs?limit=${limit}`)
+  aiCallLogs: (limit = 200) => get<{ logs: AICallLog[] }>(`/api/ai/logs?limit=${limit}`),
+  publishRelease: (body: { project: string; version: string; issueKeys: string[] }) =>
+    send<{ ok: boolean; error?: string; keys?: string[]; failed?: string[]; version?: string; count?: number }>('/api/releases', 'POST', body),
+  listReleases: (project: string, limit = 10) => get<{ records: Release[] }>(`/api/releases?project=${encodeURIComponent(project)}&limit=${limit}`),
+  listUsers: () => get<User[]>('/api/users'),
+  createUser: (body: { username: string; displayName: string; source: string; domain: string; email: string; dept: string; role: string; enabled: boolean; note: string; password: string }) =>
+    send<User>('/api/users', 'POST', body),
+  updateUser: (id: string, body: { username: string; displayName: string; source: string; domain: string; email: string; dept: string; role: string; enabled: boolean; note: string; password: string }) =>
+    send<User>(`/api/users/${encodeURIComponent(id)}`, 'PUT', body),
+  deleteUser: (id: string) => send<{ ok: boolean }>(`/api/users/${encodeURIComponent(id)}`, 'DELETE')
 }

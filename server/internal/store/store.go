@@ -27,6 +27,7 @@ type IssueDoc struct {
 	EpicKey        string         `bson:"epicKey" json:"epicKey"`
 	SprintID       int            `bson:"sprintId" json:"sprintId"`
 	System         string         `bson:"system" json:"system"`
+	Version        string         `bson:"version" json:"version"`
 	Raw            map[string]any `bson:"raw,omitempty" json:"-"` // JIRA 完整 fields，仅内部用，不序列化到 API
 }
 
@@ -81,6 +82,8 @@ type Store struct {
 	aiLinks    *mongo.Collection
 	aiUsages   *mongo.Collection
 	aiLogs     *mongo.Collection
+	releases   *mongo.Collection
+	users      *mongo.Collection
 }
 
 func New(uri string) (*Store, error) {
@@ -104,6 +107,8 @@ func New(uri string) (*Store, error) {
 		aiLinks:    db.Collection("ai_links"),
 		aiUsages:   db.Collection("ai_usages"),
 		aiLogs:     db.Collection("ai_logs"),
+		releases:   db.Collection("releases"),
+		users:      db.Collection("users"),
 	}
 	_, _ = s.baselines.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{"sprintId", 1}, {"capturedAt", -1}},
@@ -112,6 +117,7 @@ func New(uri string) (*Store, error) {
 		Keys: bson.D{{"key", 1}}, Options: options.Index().SetUnique(true),
 	})
 	s.initAIIndexes(ctx)
+	s.initUserIndexes(ctx)
 	if err := s.SeedAIAccounts(ctx); err != nil {
 		log.Printf("警告: AI 账号种子导入失败: %v", err)
 	}
