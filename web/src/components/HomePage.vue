@@ -75,9 +75,9 @@ function fmtDate(iso: string): string {
 onMounted(load)
 
 const editing = ref<Issue | null>(null)
-function openEdit(t: { key: string; project: string; summary: string; status: string; statusCategory: string; assignee: string; duedate: string; epicKey: string }) {
+function openEdit(t: { key: string; project: string; summary: string; type: string; status: string; statusCategory: string; assignee: string; duedate: string; epicKey: string }) {
   editing.value = {
-    key: t.key, project: t.project, summary: t.summary, type: '', status: t.status,
+    key: t.key, project: t.project, summary: t.summary, type: t.type || '', status: t.status,
     statusCategory: t.statusCategory, priority: '', assignee: t.assignee || '',
     duedate: t.duedate, epicKey: t.epicKey, sprintId: 0, system: ''
   }
@@ -97,6 +97,7 @@ const relatedColumns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'project', t: '项目', w: 90 },
   { k: 'summary', t: '标题', w: 0 },
+  { k: 'type', t: '类型', w: 90 },
   { k: 'status', t: '状态', w: 120 },
   { k: 'assignee', t: '经办人', w: 110 },
   { k: 'duedate', t: '截止日', w: 100 },
@@ -105,6 +106,7 @@ const relatedColumns = [
 const focusColumns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'summary', t: '标题', w: 0 },
+  { k: 'type', t: '类型', w: 90 },
   { k: 'status', t: '状态', w: 120 },
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'sprintId', t: '所属Sprint', w: 90 },
@@ -172,6 +174,7 @@ const focusColumns = [
             </td>
             <td :title="t.project" style="padding:8px 10px;white-space:nowrap">{{ t.project }}</td>
             <td :title="t.summary" style="padding:8px 10px">{{ t.summary }}</td>
+            <td :title="t.type" style="padding:8px 10px;white-space:nowrap">{{ t.type }}</td>
             <td :title="t.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <span :style="{color: t.statusCategory==='done' ? '#15803d' : '#374151'}">{{ t.status }}</span>
             </td>
@@ -205,6 +208,7 @@ const focusColumns = [
               <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
             </td>
             <td :title="t.summary" style="padding:8px 10px">{{ t.summary }}</td>
+            <td :title="t.type" style="padding:8px 10px;white-space:nowrap">{{ t.type }}</td>
             <td :title="t.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <span :style="{color: t.statusCategory==='done' ? '#15803d' : '#374151'}">{{ t.status }}</span>
             </td>
@@ -214,7 +218,7 @@ const focusColumns = [
             <td :title="String(t.sprintId)" style="padding:8px 10px;white-space:nowrap">{{ t.sprintId }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
               <button @click="removeFocus(t.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px" title="取消关注">★</button>
-              <button @click="openEdit({ key: t.key, project: '', summary: t.summary, status: t.status, statusCategory: t.statusCategory, assignee: '', duedate: t.duedate, epicKey: '' })" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="openEdit({ key: t.key, project: '', summary: t.summary, type: t.type, status: t.status, statusCategory: t.statusCategory, assignee: '', duedate: t.duedate, epicKey: '' })" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>

@@ -5,6 +5,7 @@ import "time"
 type Issue struct {
 	Key            string `json:"key"`
 	Summary        string `json:"summary"`
+	Type           string `json:"type"`
 	StatusCategory string `json:"statusCategory"`
 	Duedate        string `json:"duedate"`
 	SprintID       int    `json:"sprintId"`

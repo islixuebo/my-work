@@ -37,6 +37,7 @@ export interface KPI {
 export interface MovedIssue {
   key: string
   summary: string
+  type: string
   fromSprint: number
   toSprint: number
   duedate: string
@@ -94,6 +95,7 @@ export interface HomeKPI {
 export interface FocusTask {
   key: string
   summary: string
+  type: string
   status: string
   statusCategory: string
   duedate: string
@@ -118,6 +120,7 @@ export interface RelatedTask {
   key: string
   project: string
   summary: string
+  type: string
   status: string
   statusCategory: string
   assignee: string
