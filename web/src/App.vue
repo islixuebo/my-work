@@ -6,6 +6,7 @@ import WeekPlanPage from './components/WeekPlanPage.vue'
 import DigitalProjectsPage from './components/DigitalProjectsPage.vue'
 import RequirementsPage from './components/RequirementsPage.vue'
 import ConfigPage from './components/ConfigPage.vue'
+import MeetingPage from './components/MeetingPage.vue'
 import type { JiraConfig } from './types'
 import { apiClient } from './api/client'
 import { installCellTip } from './utils/cellTip'
@@ -13,7 +14,7 @@ import { installCellTip } from './utils/cellTip'
 // 全局单元格悬浮提示：悬停表格单元格显示完整内容并支持复制
 onMounted(installCellTip)
 
-const tab = ref<'home' | 'my' | 'plan' | 'digital' | 'requirements' | 'config'>('home')
+const tab = ref<'home' | 'my' | 'plan' | 'digital' | 'requirements' | 'meeting' | 'config'>('home')
 const pmOpen = ref(true) // 「项目管理」分组展开/收起
 const config = ref<JiraConfig | null>(null)
 
@@ -88,6 +89,10 @@ function menuBtn(active: boolean, indent = false) {
           >数字化需求</button>
         </template>
         <button
+          @click="tab='meeting'"
+          :style="menuBtn(tab==='meeting')"
+        >会议管理</button>
+        <button
           @click="tab='config'"
           :style="menuBtn(tab==='config')"
         >配置管理</button>
@@ -98,6 +103,7 @@ function menuBtn(active: boolean, indent = false) {
         <WeekPlanPage v-else-if="tab==='plan'" :config="config" />
         <DigitalProjectsPage v-else-if="tab==='digital'" />
         <RequirementsPage v-else-if="tab==='requirements'" />
+        <MeetingPage v-else-if="tab==='meeting'" />
         <ConfigPage v-else :config="config" @saved="onSaved" />
       </main>
     </div>

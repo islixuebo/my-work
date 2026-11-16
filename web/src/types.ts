@@ -141,3 +141,14 @@ export interface ReportResult {
   error?: string
   message?: string
 }
+
+export interface Meeting {
+  id: string
+  title: string
+  metAt: string
+  attendees: string
+  notes: string
+  minutes: string
+  createdAt: string
+  updatedAt: string
+}

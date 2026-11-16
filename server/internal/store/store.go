@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -72,6 +73,7 @@ type Store struct {
 	focus      *mongo.Collection
 	jiraConfig *mongo.Collection
 	issueCache *mongo.Collection
+	meetings   *mongo.Collection
 }
 
 func New(uri string) (*Store, error) {
@@ -89,6 +91,7 @@ func New(uri string) (*Store, error) {
 		focus:      db.Collection("focus_tasks"),
 		jiraConfig: db.Collection("app_config"),
 		issueCache: db.Collection("issue_cache"),
+		meetings:   db.Collection("meetings"),
 	}
 	_, _ = s.baselines.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{"sprintId", 1}, {"capturedAt", -1}},
@@ -392,5 +395,73 @@ func (s *Store) GetSprintCache(ctx context.Context) (string, error) {
 func (s *Store) SaveSprintCache(ctx context.Context, jsonStr string) error {
 	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "sprints_cache"},
 		bson.M{"$set": SprintCache{JSON: jsonStr}}, options.Update().SetUpsert(true))
+	return err
+}
+
+// Meeting 是一场会议记录（要点 + AI 生成的可编辑纪要）。
+type Meeting struct {
+	ID        string    `bson:"_id" json:"id"`
+	Title     string    `bson:"title" json:"title"`
+	MetAt     string    `bson:"metAt" json:"metAt"`
+	Attendees string    `bson:"attendees" json:"attendees"`
+	Notes     string    `bson:"notes" json:"notes"`
+	Minutes   string    `bson:"minutes" json:"minutes"`
+	CreatedAt time.Time `bson:"createdAt" json:"createdAt"`
+	UpdatedAt time.Time `bson:"updatedAt" json:"updatedAt"`
+}
+
+// CreateMeeting 新建会议（生成 ID 与时间）。
+func (s *Store) CreateMeeting(ctx context.Context, m *Meeting) error {
+	if m.ID == "" {
+		m.ID = primitive.NewObjectID().Hex()
+	}
+	now := time.Now()
+	m.CreatedAt, m.UpdatedAt = now, now
+	_, err := s.meetings.InsertOne(ctx, m)
+	return err
+}
+
+// ListMeetings 全部会议，按会议时间倒序（无时间的按创建时间排后面）。
+func (s *Store) ListMeetings(ctx context.Context) ([]Meeting, error) {
+	opts := options.Find().SetSort(bson.D{{"metAt", -1}, {"createdAt", -1}})
+	cur, err := s.meetings.Find(ctx, bson.M{}, opts)
+	if err != nil {
+		return nil, err
+	}
+	var ms []Meeting
+	if err := cur.All(ctx, &ms); err != nil {
+		return nil, err
+	}
+	return ms, nil
+}
+
+// GetMeeting 按 ID 取会议。
+func (s *Store) GetMeeting(ctx context.Context, id string) (*Meeting, error) {
+	var m Meeting
+	err := s.meetings.FindOne(ctx, bson.M{"_id": id}).Decode(&m)
+	if err == mongo.ErrNoDocuments {
+		return nil, nil
+	}
+	return &m, err
+}
+
+// UpdateMeeting 更新会议（保留 createdAt）。
+func (s *Store) UpdateMeeting(ctx context.Context, m *Meeting) error {
+	old, err := s.GetMeeting(ctx, m.ID)
+	if err != nil {
+		return err
+	}
+	if old == nil {
+		return mongo.ErrNoDocuments
+	}
+	m.CreatedAt = old.CreatedAt
+	m.UpdatedAt = time.Now()
+	_, err = s.meetings.ReplaceOne(ctx, bson.M{"_id": m.ID}, m)
+	return err
+}
+
+// DeleteMeeting 删除会议。
+func (s *Store) DeleteMeeting(ctx context.Context, id string) error {
+	_, err := s.meetings.DeleteOne(ctx, bson.M{"_id": id})
 	return err
 }

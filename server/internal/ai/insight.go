@@ -81,3 +81,31 @@ func (c *Client) RiskAnalysis(ctx context.Context, sprintName string, r reconcil
 		{Role: "user", Content: BuildRiskPrompt(sprintName, r)},
 	}, 0)
 }
+
+const meetingMinutesSystem = "你是会议纪要助手。根据用户提供的会议主题、时间、参会人和讨论要点，生成一份结构化的中文会议纪要。严格按以下四段输出，每段用二级标题：## 会议背景、## 讨论要点、## 会议决议、## 待办事项。待办事项用 - [ ] 开头的清单列出，尽量明确责任人。信息不足的段落写「无」。只输出纪要正文，不要开场白和解释。"
+
+// BuildMeetingMinutesPrompt 拼接会议纪要 prompt。
+func BuildMeetingMinutesPrompt(title, metAt, attendees, notes string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "会议主题：%s\n", valueOr(title, "（未填写）"))
+	fmt.Fprintf(&b, "会议时间：%s\n", valueOr(metAt, "（未填写）"))
+	fmt.Fprintf(&b, "参会人员：%s\n\n", valueOr(attendees, "（未填写）"))
+	b.WriteString("会议讨论要点：\n")
+	b.WriteString(valueOr(notes, "（未填写）"))
+	return b.String()
+}
+
+func valueOr(s, fallback string) string {
+	if strings.TrimSpace(s) == "" {
+		return fallback
+	}
+	return s
+}
+
+// MeetingMinutes 根据会议要点生成结构化纪要。
+func (c *Client) MeetingMinutes(ctx context.Context, title, metAt, attendees, notes string) (string, error) {
+	return c.chat(ctx, []Message{
+		{Role: "system", Content: meetingMinutesSystem},
+		{Role: "user", Content: BuildMeetingMinutesPrompt(title, metAt, attendees, notes)},
+	}, 0)
+}

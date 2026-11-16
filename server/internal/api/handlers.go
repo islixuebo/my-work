@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -956,6 +957,110 @@ func (h *Handler) ListRequirements(c *gin.Context) { h.listProjectIssues(c, "SDC
 // ListDigitalProjects 返回 SDCDIGI（数字化项目）项目的全部任务（读大表）。
 func (h *Handler) ListDigitalProjects(c *gin.Context) { h.listProjectIssues(c, "SDCDIGI") }
 
+// ListMeetings 会议列表。
+func (h *Handler) ListMeetings(c *gin.Context) {
+	ms, err := h.st.ListMeetings(context.Background())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, ms)
+}
+
+// CreateMeeting 新建会议。
+func (h *Handler) CreateMeeting(c *gin.Context) {
+	var m store.Meeting
+	if err := c.ShouldBindJSON(&m); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if m.Title == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "会议主题必填"})
+		return
+	}
+	if err := h.st.CreateMeeting(context.Background(), &m); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, m)
+}
+
+// GetMeeting 会议详情。
+func (h *Handler) GetMeeting(c *gin.Context) {
+	m, err := h.st.GetMeeting(context.Background(), c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if m == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "会议不存在"})
+		return
+	}
+	c.JSON(http.StatusOK, m)
+}
+
+// UpdateMeeting 更新会议（含纪要）。
+func (h *Handler) UpdateMeeting(c *gin.Context) {
+	id := c.Param("id")
+	old, err := h.st.GetMeeting(context.Background(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if old == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "会议不存在"})
+		return
+	}
+	var m store.Meeting
+	if err := c.ShouldBindJSON(&m); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	m.ID = id
+	if err := h.st.UpdateMeeting(context.Background(), &m); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, m)
+}
+
+// DeleteMeeting 删除会议。
+func (h *Handler) DeleteMeeting(c *gin.Context) {
+	if err := h.st.DeleteMeeting(context.Background(), c.Param("id")); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+// GenerateMeetingMinutes 根据会议要点生成结构化纪要（不落库，前端确认后保存）。
+func (h *Handler) GenerateMeetingMinutes(c *gin.Context) {
+	var body struct {
+		Title     string `json:"title"`
+		MetAt     string `json:"metAt"`
+		Attendees string `json:"attendees"`
+		Notes     string `json:"notes"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if strings.TrimSpace(body.Notes) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请先填写会议要点"})
+		return
+	}
+	cli := h.aiClientOrRespond(c)
+	if cli == nil {
+		return
+	}
+	minutes, err := cli.MeetingMinutes(context.Background(), body.Title, body.MetAt, body.Attendees, body.Notes)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"minutes": minutes})
+}
+
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/sync", h.Sync)
 	r.GET("/api/my-issues", h.ListMyIssues)
@@ -987,4 +1092,10 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/sprints/:id/report", h.GenerateReport)
 	r.POST("/api/ai/epic-summary", h.EpicAISummary)
 	r.POST("/api/ai/risk-analysis/:id", h.RiskAIAnalysis)
+	r.GET("/api/meetings", h.ListMeetings)
+	r.POST("/api/meetings", h.CreateMeeting)
+	r.POST("/api/meetings/generate-minutes", h.GenerateMeetingMinutes)
+	r.GET("/api/meetings/:id", h.GetMeeting)
+	r.PUT("/api/meetings/:id", h.UpdateMeeting)
+	r.DELETE("/api/meetings/:id", h.DeleteMeeting)
 }

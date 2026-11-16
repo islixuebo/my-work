@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 
@@ -147,5 +147,42 @@ export const apiClient = {
     const data = await r.json()
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { analysis?: string; error?: string; message?: string }
+  },
+
+  listMeetings: () => get<Meeting[]>('/api/meetings'),
+  getMeeting: (id: string) => get<Meeting>(`/api/meetings/${encodeURIComponent(id)}`),
+  createMeeting: async (body: { title: string; metAt: string; attendees: string; notes: string }) => {
+    const r = await fetch('/api/meetings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as Meeting
+  },
+  updateMeeting: async (id: string, body: { title: string; metAt: string; attendees: string; notes: string; minutes: string }) => {
+    const r = await fetch(`/api/meetings/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as Meeting
+  },
+  deleteMeeting: async (id: string) => {
+    const r = await fetch(`/api/meetings/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  },
+  generateMeetingMinutes: async (body: { title: string; metAt: string; attendees: string; notes: string }) => {
+    const r = await fetch('/api/meetings/generate-minutes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as { minutes?: string; error?: string; message?: string }
   }
 }
