@@ -198,8 +198,8 @@ func (c *Client) GetTransitions(key string) ([]Transition, error) {
 	var r struct {
 		Transitions []Transition `json:"transitions"`
 	}
-	if json.Unmarshal(b, &r) != nil {
-		return nil, err
+	if e := json.Unmarshal(b, &r); e != nil {
+		return nil, fmt.Errorf("解析 transitions 失败: %w", e)
 	}
 	return r.Transitions, nil
 }
@@ -225,8 +225,8 @@ func (c *Client) ListPriorities() ([]Priority, error) {
 		return nil, err
 	}
 	var ps []Priority
-	if json.Unmarshal(b, &ps) != nil {
-		return nil, err
+	if e := json.Unmarshal(b, &ps); e != nil {
+		return nil, fmt.Errorf("解析 priority 失败: %w", e)
 	}
 	return ps, nil
 }

@@ -58,6 +58,7 @@ export interface ReconcileResult {
 
 export interface JiraConfig {
   baseUrl: string
+  browseBaseUrl: string
   browseUrl: string
   patMasked: string
   configured: boolean

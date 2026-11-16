@@ -6,9 +6,13 @@ type Issue struct {
 	Key            string `json:"key"`
 	Summary        string `json:"summary"`
 	Type           string `json:"type"`
+	Status         string `json:"status"`
+	Priority       string `json:"priority"`
 	StatusCategory string `json:"statusCategory"`
 	Assignee       string `json:"assignee"`
 	Duedate        string `json:"duedate"`
+	EpicKey        string `json:"epicKey"`
+	System         string `json:"system"`
 	SprintID       int    `json:"sprintId"`
 }
 

@@ -50,10 +50,20 @@ const filteredIssues = computed(() => issues.value.filter(i =>
   (!searchText.value || i.summary.toLowerCase().includes(searchText.value.toLowerCase()) || i.key.toLowerCase().includes(searchText.value.toLowerCase()))
 ))
 
-const { sortBy, icon, sorted: sortedIssues } = useTableSort<Issue>(
+const { sortKey, sortDir, sortBy, icon, sorted: sortedIssues } = useTableSort<Issue>(
   filteredIssues,
   (i, k) => k === 'focus' ? (focusSet.value.has(i.key) ? 1 : 0) : (i as any)[k]
 )
+// 用户选中的列排序（供树形视图复用，否则平铺/树形排序结果不一致）
+function compareByColumn(a: Issue, b: Issue): number {
+  if (!sortKey.value) return 0
+  const av = (sortKey.value === 'focus' ? (focusSet.value.has(a.key) ? 1 : 0) : (a as any)[sortKey.value]) ?? ''
+  const bv = (sortKey.value === 'focus' ? (focusSet.value.has(b.key) ? 1 : 0) : (b as any)[sortKey.value]) ?? ''
+  const na = Number(av), nb = Number(bv)
+  const dir = sortDir.value === 'asc' ? 1 : -1
+  if (av !== '' && bv !== '' && !isNaN(na) && !isNaN(nb)) return (na - nb) * dir
+  return String(av).localeCompare(String(bv), 'zh-CN') * dir
+}
 
 // 按项目分组（跨项目取「与我相关」任务）
 const projectGroups = computed(() => {
@@ -103,7 +113,8 @@ const projectTrees = computed(() => {
       const ca = childrenOf.get(a.key)?.length ?? 0
       const cb = childrenOf.get(b.key)?.length ?? 0
       if (ca !== cb) return cb - ca // 有子节点的（Epic/父任务）在前
-      return a.key.localeCompare(b.key)
+      const byCol = compareByColumn(a, b)
+      return byCol !== 0 ? byCol : a.key.localeCompare(b.key)
     })
     const rows: TreeRow[] = []
     const walk = (list: Issue[], depth: number) => {
@@ -120,7 +131,7 @@ const projectTrees = computed(() => {
 })
 
 // 顶部 KPI：总数/已完成/未完结/逾期/完成率，逾期按展示日期（SDCDN 交付日，其他截止日）
-const today = new Date().toISOString().slice(0, 10)
+const today = new Date().toLocaleDateString('sv-SE')
 const kpi = computed(() => {
   const all = issues.value
   const done = all.filter(i => i.statusCategory === 'done').length
@@ -158,7 +169,7 @@ const jqlUrl = computed(() => {
   const parts = ['(assignee = currentUser() OR reporter = currentUser())']
   if (kpiFilter.value === 'done') parts.push('statusCategory = done')
   else if (kpiFilter.value === 'undone' || onlyUndone.value) parts.push('statusCategory != done')
-  if (kpiFilter.value === 'overdue') parts.push('duedate < startOfDay()')
+  if (kpiFilter.value === 'overdue') parts.push('(cf[10300] < startOfDay() OR duedate < startOfDay())')
   if (filterProject.value.length) parts.push(`project IN (${quoteList(filterProject.value.map(projectKeyFromLabel))})`)
   if (filterType.value.length) parts.push(`issuetype IN (${quoteList(filterType.value)})`)
   if (filterStatus.value.length) parts.push(`status IN (${quoteList(filterStatus.value)})`)
@@ -168,8 +179,9 @@ const jqlUrl = computed(() => {
   return jqlSearchUrl(parts.join(' AND '), config?.value?.baseUrl)
 })
 
-const hasFilter = computed(() => onlyUndone.value !== true || filterProject.value.length > 0 || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!dateRange.startDate || !!dateRange.endDate || searchText.value)
+const hasFilter = computed(() => !!kpiFilter.value || onlyUndone.value !== true || filterProject.value.length > 0 || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!dateRange.startDate || !!dateRange.endDate || searchText.value)
 function clearFilters() {
+  kpiFilter.value = ''
   onlyUndone.value = true
   filterProject.value = []
   filterType.value = []
@@ -306,7 +318,7 @@ function onEdited(updated: Issue | null) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in grp.rows" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize: row.depth ? 12 : 13, background: row.depth ? '#fafbfc' : '#fff'}">
+          <tr v-for="row in grp.rows" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fafbfc' : '#fff'}">
             <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
               <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
               <span v-else style="display:inline-block;width:14px"></span>

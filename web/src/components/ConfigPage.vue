@@ -56,11 +56,8 @@ onMounted(async () => {
   try {
     related.value = (await apiClient.getRelatedConfig()).projects
   } catch { /* ignore */ }
-  try {
-    const [pl, ex] = await Promise.all([apiClient.getProjectList(), apiClient.getExcludedProjects()])
-    projectNames.value = pl.projects
-    excluded.value = ex.projects
-  } catch { /* ignore */ }
+  try { projectNames.value = (await apiClient.getProjectList()).projects } catch { /* ignore */ }
+  try { excluded.value = (await apiClient.getExcludedProjects()).projects } catch { /* ignore */ }
 })
 
 // —— 项目排除配置 ——
@@ -150,6 +147,7 @@ watch(
   (cfg) => {
     if (cfg) {
       form.value.baseUrl = cfg.baseUrl
+      form.value.browseBaseUrl = cfg.browseBaseUrl || ''
       // pat 不回填（脱敏且留空表示不改）
     }
   },

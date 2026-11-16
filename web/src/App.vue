@@ -29,10 +29,15 @@ async function refreshConfig() {
 }
 provide('refreshConfig', refreshConfig)
 
-// 首次进入时拉取配置；若未配置 PAT，自动切到设置页
+// 首次进入时拉取配置；若未配置 PAT，自动切到设置页（仅在用户尚未手动切换 tab 时）
 refreshConfig().then(() => {
-  if (config.value && !config.value.configured) tab.value = 'config'
+  if (!userSwitchedTab && config.value && !config.value.configured) tab.value = 'config'
 })
+let userSwitchedTab = false
+function goTab(t: typeof tab.value) {
+  userSwitchedTab = true
+  tab.value = t
+}
 
 function onSaved() {
   refreshConfig().then(() => { tab.value = 'plan' })
@@ -60,11 +65,11 @@ function menuBtn(active: boolean, indent = false) {
     <div style="flex:1;display:flex;min-height:0">
       <aside style="width:180px;background:#fff;border-right:1px solid #e5e6eb;padding:16px 12px;display:flex;flex-direction:column;gap:4px;flex-shrink:0">
         <button
-          @click="tab='home'"
+          @click="goTab('home')"
           :style="menuBtn(tab==='home')"
         >首页</button>
         <button
-          @click="tab='my'"
+          @click="goTab('my')"
           :style="menuBtn(tab==='my')"
         >我的任务</button>
         <button
@@ -76,24 +81,24 @@ function menuBtn(active: boolean, indent = false) {
         </button>
         <template v-if="pmOpen">
           <button
-            @click="tab='plan'"
+            @click="goTab('plan')"
             :style="menuBtn(tab==='plan', true)"
           >周计划</button>
           <button
-            @click="tab='digital'"
+            @click="goTab('digital')"
             :style="menuBtn(tab==='digital', true)"
           >数字化项目</button>
           <button
-            @click="tab='requirements'"
+            @click="goTab('requirements')"
             :style="menuBtn(tab==='requirements', true)"
           >数字化需求</button>
         </template>
         <button
-          @click="tab='meeting'"
+          @click="goTab('meeting')"
           :style="menuBtn(tab==='meeting')"
         >会议管理</button>
         <button
-          @click="tab='config'"
+          @click="goTab('config')"
           :style="menuBtn(tab==='config')"
         >配置管理</button>
       </aside>

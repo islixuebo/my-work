@@ -19,7 +19,7 @@ const kpiFilter = ref<'' | 'done' | 'undone' | 'overdue'>('')
 function toggleKpi(key: string) {
   kpiFilter.value = kpiFilter.value === key ? '' : (key as typeof kpiFilter.value)
 }
-const today = new Date().toISOString().slice(0, 10)
+const today = new Date().toLocaleDateString('sv-SE')
 function matchesKpi(statusCategory: string, date: string): boolean {
   if (!kpiFilter.value) return true
   if (kpiFilter.value === 'done') return statusCategory === 'done'
@@ -85,8 +85,14 @@ function openEdit(t: { key: string; project: string; summary: string; type: stri
 function onEdited(updated: Issue | null) {
   editing.value = null
   if (!updated || !summary.value) return
-  const idx = summary.value.relatedTasks.findIndex(t => t.key === updated.key)
-  if (idx >= 0) summary.value.relatedTasks[idx] = { ...summary.value.relatedTasks[idx], ...updated }
+  const ri = summary.value.relatedTasks.findIndex(t => t.key === updated.key)
+  if (ri >= 0) summary.value.relatedTasks[ri] = { ...summary.value.relatedTasks[ri], ...updated }
+  const fi = summary.value.focusTasks.findIndex(t => t.key === updated.key)
+  if (fi >= 0) {
+    const t = summary.value.focusTasks[fi]
+    const overdue = t.duedate && t.statusCategory !== 'done' && t.duedate.slice(0, 10) < new Date().toLocaleDateString('sv-SE')
+    summary.value.focusTasks[fi] = { ...t, ...updated, overdue: !!overdue }
+  }
 }
 
 // 两张表按截止日做时间范围过滤（基线 KPI 数字本身不随范围/筛选变化）

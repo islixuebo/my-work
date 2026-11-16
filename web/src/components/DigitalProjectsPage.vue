@@ -36,7 +36,7 @@ function matchesRelated(i: Issue): boolean {
 }
 
 // 顶部 KPI：总数/已完成/未完结/逾期/完成率，逾期按截止日
-const today = new Date().toISOString().slice(0, 10)
+const today = new Date().toLocaleDateString('sv-SE')
 const kpi = computed(() => {
   const all = issues.value
   const done = all.filter(i => i.statusCategory === 'done').length
@@ -96,8 +96,9 @@ const epicGroups = computed(() => {
     .sort((a, b) => b.items.length - a.items.length)
 })
 
-const hasFilter = computed(() => !onlyRelated.value || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!dateRange.startDate || !!dateRange.endDate || !!searchText.value)
+const hasFilter = computed(() => !!kpiFilter.value || !onlyRelated.value || filterType.value.length > 0 || filterStatus.value.length > 0 || onlyFocus.value || !!dateRange.startDate || !!dateRange.endDate || !!searchText.value)
 function clearFilters() {
+  kpiFilter.value = ''
   onlyRelated.value = true
   filterType.value = []
   filterStatus.value = []

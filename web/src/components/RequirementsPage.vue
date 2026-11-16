@@ -63,7 +63,7 @@ const epicGroups = computed(() => {
 })
 
 // 顶部 KPI：总数/已完成/未完结/逾期/完成率，逾期按交付日（缺失回退截止日）
-const today = new Date().toISOString().slice(0, 10)
+const today = new Date().toLocaleDateString('sv-SE')
 const kpi = computed(() => {
   const all = issues.value
   const done = all.filter(i => i.statusCategory === 'done').length
@@ -107,8 +107,9 @@ const jqlUrl = computed(() => {
   return jqlSearchUrl(parts.join(' AND '), config?.value?.baseUrl)
 })
 
-const hasFilter = computed(() => onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || filterSystem.value.length > 0 || onlyFocus.value || !!dateRange.startDate || !!dateRange.endDate || searchText.value)
+const hasFilter = computed(() => !!kpiFilter.value || onlyUndone.value !== true || filterType.value.length > 0 || filterStatus.value.length > 0 || filterSystem.value.length > 0 || onlyFocus.value || !!dateRange.startDate || !!dateRange.endDate || searchText.value)
 function clearFilters() {
+  kpiFilter.value = ''
   onlyUndone.value = true
   filterType.value = []
   filterStatus.value = []
@@ -180,7 +181,7 @@ const columns = [
   { k: 'system', t: '系统', w: 110 },
   { k: 'type', t: '类型', w: 90 },
   { k: 'status', t: '状态', w: 130 },
-  { k: 'assignee', t: '负责人', w: 110 },
+  { k: 'assignee', t: '经办人', w: 110 },
   { k: 'deliveryDate', t: '交付日', w: 100 },
   { k: 'ops', t: '操作', w: 90 },
 ]

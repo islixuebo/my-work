@@ -11,30 +11,30 @@ import (
 )
 
 type IssueDoc struct {
-	Key            string `bson:"key"`
-	Project        string `bson:"project"`
-	Summary        string `bson:"summary"`
-	Type           string `bson:"type"`
-	Status         string `bson:"status"`
-	StatusCategory string `bson:"statusCategory"`
-	Priority       string `bson:"priority"`
-	Assignee       string `bson:"assignee"`
-	Reporter       string `bson:"reporter"`
-	Duedate        string `bson:"duedate"`
-	DeliveryDate   string `bson:"deliveryDate"`
-	ParentKey      string `bson:"parentKey"`
-	EpicKey        string `bson:"epicKey"`
-	SprintID       int    `bson:"sprintId"`
-	System         string `bson:"system"`
-	Raw            map[string]any `bson:"raw,omitempty"` // JIRA 完整 fields（所有字段）
+	Key            string         `bson:"key" json:"key"`
+	Project        string         `bson:"project" json:"project"`
+	Summary        string         `bson:"summary" json:"summary"`
+	Type           string         `bson:"type" json:"type"`
+	Status         string         `bson:"status" json:"status"`
+	StatusCategory string         `bson:"statusCategory" json:"statusCategory"`
+	Priority       string         `bson:"priority" json:"priority"`
+	Assignee       string         `bson:"assignee" json:"assignee"`
+	Reporter       string         `bson:"reporter" json:"reporter"`
+	Duedate        string         `bson:"duedate" json:"duedate"`
+	DeliveryDate   string         `bson:"deliveryDate" json:"deliveryDate"`
+	ParentKey      string         `bson:"parentKey" json:"parentKey"`
+	EpicKey        string         `bson:"epicKey" json:"epicKey"`
+	SprintID       int            `bson:"sprintId" json:"sprintId"`
+	System         string         `bson:"system" json:"system"`
+	Raw            map[string]any `bson:"raw,omitempty" json:"-"` // JIRA 完整 fields，仅内部用，不序列化到 API
 }
 
 type Baseline struct {
-	SprintID   int        `bson:"sprintId"`
-	SprintName string     `bson:"sprintName"`
-	CapturedAt time.Time  `bson:"capturedAt"`
-	IssueCount int        `bson:"issueCount"`
-	Issues     []IssueDoc `bson:"issues"`
+	SprintID   int        `bson:"sprintId" json:"sprintId"`
+	SprintName string     `bson:"sprintName" json:"sprintName"`
+	CapturedAt time.Time  `bson:"capturedAt" json:"capturedAt"`
+	IssueCount int        `bson:"issueCount" json:"issueCount"`
+	Issues     []IssueDoc `bson:"issues" json:"issues"`
 }
 
 type Focus struct {

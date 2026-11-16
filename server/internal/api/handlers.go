@@ -87,6 +87,46 @@ func (h *Handler) sprintIssuesFromCache(sprintID int) ([]jira.Issue, error) {
 	return issues, nil
 }
 
+// reconcileCurrentIssues 构造核对用的 current 任务集：基线中每个 key 的当前真实状态
+// （被移出 Sprint 的任务 SprintID 已变化，会被识别为 Moved）+ 当前 Sprint 的任务（用于发现新增）。
+// 只用 sprintIssuesFromCache 会因按 SprintID 过滤而漏掉被移走的任务，导致 Moved 恒空。
+func (h *Handler) reconcileCurrentIssues(ctx context.Context, baseline []store.IssueDoc, sprintID int) ([]jira.Issue, error) {
+	keys := make([]string, 0, len(baseline))
+	for _, d := range baseline {
+		keys = append(keys, d.Key)
+	}
+	docs, err := h.st.GetIssuesByKeys(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(docs))
+	out := make([]jira.Issue, 0, len(docs))
+	toIssue := func(d store.IssueDoc) jira.Issue {
+		return jira.Issue{
+			Key: d.Key, Project: d.Project, Summary: d.Summary, Type: d.Type, Status: d.Status,
+			StatusCategory: d.StatusCategory, Priority: d.Priority, Assignee: d.Assignee, Reporter: d.Reporter,
+			Duedate: d.Duedate, DeliveryDate: d.DeliveryDate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System,
+		}
+	}
+	for _, d := range docs {
+		seen[d.Key] = true
+		out = append(out, toIssue(d))
+	}
+	// 补当前 Sprint 中、基线里没有的任务（新增）
+	cur, err := h.st.GetIssuesBySprint(ctx, sprintID)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range cur {
+		if seen[d.Key] {
+			continue
+		}
+		seen[d.Key] = true
+		out = append(out, toIssue(d))
+	}
+	return out, nil
+}
+
 // getSprintsWithFallback 实时拉 Sprint 列表并缓存；JIRA 不可用时返回最近一次成功结果。
 func (h *Handler) getSprintsWithFallback() ([]jira.Sprint, error) {
 	sprints, err := h.jc.ListSprints()
@@ -232,18 +272,18 @@ func (h *Handler) Reconcile(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"error": "no_baseline", "message": "请先生成本周基线"})
 		return
 	}
-	cur, err := h.sprintIssuesFromCache(id)
+	cur, err := h.reconcileCurrentIssues(context.Background(), base.Issues, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
 	for _, d := range base.Issues {
-		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, Assignee: d.Assignee, SprintID: d.SprintID, Duedate: d.Duedate})
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
 	}
 	ci := make([]reconcile.Issue, 0, len(cur))
 	for _, i := range cur {
-		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, Assignee: i.Assignee, SprintID: i.SprintID, Duedate: i.Duedate})
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
 	}
 	r := reconcile.Reconcile(bi, ci, time.Now())
 	c.JSON(http.StatusOK, gin.H{
@@ -296,11 +336,12 @@ func (h *Handler) GetConfig(c *gin.Context) {
 		cfg = &store.JiraConfig{BaseURL: base, PAT: pat}
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"baseUrl":    cfg.BaseURL,
-		"browseUrl":  config.BrowseURL(cfg.BaseURL, cfg.BrowseBaseURL),
-		"patMasked":  config.MaskPAT(cfg.PAT),
-		"configured": cfg.PAT != "",
-		"updatedAt":  cfg.UpdatedAt,
+		"baseUrl":       cfg.BaseURL,
+		"browseBaseUrl": cfg.BrowseBaseURL,
+		"browseUrl":     config.BrowseURL(cfg.BaseURL, cfg.BrowseBaseURL),
+		"patMasked":     config.MaskPAT(cfg.PAT),
+		"configured":    cfg.PAT != "",
+		"updatedAt":     cfg.UpdatedAt,
 	})
 }
 
@@ -323,6 +364,9 @@ func (h *Handler) PutConfig(c *gin.Context) {
 	}
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = base
+	}
+	if cfg.BrowseBaseURL == "" && cur != nil {
+		cfg.BrowseBaseURL = cur.BrowseBaseURL
 	}
 	if cfg.PAT == "" {
 		if cur != nil && cur.PAT != "" {
@@ -487,18 +531,18 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"error": "no_baseline", "message": "请先生成本周基线"})
 		return
 	}
-	cur, err := h.sprintIssuesFromCache(id)
+	cur, err := h.reconcileCurrentIssues(context.Background(), base.Issues, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
 	for _, d := range base.Issues {
-		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, Assignee: d.Assignee, SprintID: d.SprintID, Duedate: d.Duedate})
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
 	}
 	ci := make([]reconcile.Issue, 0, len(cur))
 	for _, i := range cur {
-		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, Assignee: i.Assignee, SprintID: i.SprintID, Duedate: i.Duedate})
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
 	}
 	r := reconcile.Reconcile(bi, ci, time.Now())
 
@@ -586,18 +630,18 @@ func (h *Handler) RiskAIAnalysis(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"error": "no_baseline", "message": "请先生成本周基线"})
 		return
 	}
-	cur, err := h.sprintIssuesFromCache(id)
+	cur, err := h.reconcileCurrentIssues(context.Background(), base.Issues, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
 	for _, d := range base.Issues {
-		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, Assignee: d.Assignee, SprintID: d.SprintID, Duedate: d.Duedate})
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
 	}
 	ci := make([]reconcile.Issue, 0, len(cur))
 	for _, i := range cur {
-		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, Assignee: i.Assignee, SprintID: i.SprintID, Duedate: i.Duedate})
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
 	}
 	r := reconcile.Reconcile(bi, ci, time.Now())
 	analysis, err := cli.RiskAnalysis(context.Background(), base.SprintName, r)
@@ -642,14 +686,14 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 	// 本周 KPI：有基线才计算
 	var kpiOut any
 	if base, _ := h.st.LatestBaseline(context.Background(), cur.ID); base != nil {
-		if curIssues, err := h.sprintIssuesFromCache(cur.ID); err == nil {
+		if curIssues, err := h.reconcileCurrentIssues(context.Background(), base.Issues, cur.ID); err == nil {
 			bi := make([]reconcile.Issue, 0, len(base.Issues))
 			for _, d := range base.Issues {
-				bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, Assignee: d.Assignee, SprintID: d.SprintID, Duedate: d.Duedate})
+				bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
 			}
 			ci := make([]reconcile.Issue, 0, len(curIssues))
 			for _, i := range curIssues {
-				ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, Assignee: i.Assignee, SprintID: i.SprintID, Duedate: i.Duedate})
+				ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
 			}
 			r := reconcile.Reconcile(bi, ci, time.Now())
 			kpiOut = r.KPI
@@ -862,8 +906,8 @@ func (h *Handler) GetIssue(c *gin.Context) {
 			creator, _ = c2["displayName"].(string)
 		}
 		if v, ok := d.Raw["description"].(string); ok {
-			if len(v) > 800 {
-				v = v[:800] + "……（截断）"
+			if r := []rune(v); len(r) > 800 {
+				v = string(r[:800]) + "……（截断）"
 			}
 			desc = v
 		}
@@ -872,6 +916,7 @@ func (h *Handler) GetIssue(c *gin.Context) {
 		"key": d.Key, "project": d.Project, "summary": d.Summary, "type": d.Type,
 		"status": d.Status, "statusCategory": d.StatusCategory, "priority": d.Priority,
 		"assignee": d.Assignee, "reporter": d.Reporter, "duedate": d.Duedate,
+		"deliveryDate": d.DeliveryDate, "parentKey": d.ParentKey,
 		"epicKey": d.EpicKey, "sprintId": d.SprintID, "system": d.System,
 		"created": created, "updated": updated, "creator": creator, "description": desc,
 	})
@@ -924,13 +969,17 @@ func (h *Handler) UpdateIssue(c *gin.Context) {
 			fields["duedate"] = *body.Duedate
 		}
 	}
-	if body.Assignee != nil && *body.Assignee != "" {
-		name, err := h.jc.FindUserName(*body.Assignee)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "经办人解析失败：" + err.Error()})
-			return
+	if body.Assignee != nil {
+		if *body.Assignee == "" {
+			fields["assignee"] = nil // 空串=清除经办人（JIRA 要求 null）
+		} else {
+			name, err := h.jc.FindUserName(*body.Assignee)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "经办人解析失败：" + err.Error()})
+				return
+			}
+			fields["assignee"] = map[string]string{"name": name}
 		}
-		fields["assignee"] = map[string]string{"name": name}
 	}
 	if len(fields) > 0 {
 		if err := h.jc.UpdateFields(key, fields); err != nil {
@@ -984,6 +1033,7 @@ func (h *Handler) UpdateIssue(c *gin.Context) {
 			"key": i.Key, "project": i.Project, "summary": i.Summary, "type": i.Type,
 			"status": i.Status, "statusCategory": i.StatusCategory, "priority": i.Priority,
 			"assignee": i.Assignee, "reporter": i.Reporter, "duedate": i.Duedate,
+			"deliveryDate": i.DeliveryDate, "parentKey": i.ParentKey,
 			"epicKey": i.EpicKey, "sprintId": i.SprintID, "system": i.System,
 		},
 	})

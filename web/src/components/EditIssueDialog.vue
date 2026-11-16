@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onUnmounted } from 'vue'
 import { apiClient } from '../api/client'
 import type { Issue, TransitionInfo, Meeting } from '../types'
 
@@ -32,8 +32,15 @@ const availableMeetings = computed(() => {
   return allMeetings.value.filter(m => !linked.has(m.id))
 })
 
+let linkedToken = 0
 async function loadLinkedMeetings(key: string) {
-  try { linkedMeetings.value = await apiClient.getIssueMeetings(key) } catch { linkedMeetings.value = [] }
+  const token = ++linkedToken
+  try {
+    const v = await apiClient.getIssueMeetings(key)
+    if (token === linkedToken && props.issue?.key === key) linkedMeetings.value = v
+  } catch {
+    if (token === linkedToken && props.issue?.key === key) linkedMeetings.value = []
+  }
 }
 async function linkMeeting() {
   if (!props.issue || !selectedMeetingId.value) return
@@ -74,7 +81,10 @@ const form = ref({
   priority: ''
 })
 
+let loadToken = 0
 watch(() => props.issue, async (i) => {
+  const token = ++loadToken
+  const fresh = () => token === loadToken && props.issue?.key === i?.key
   open.value = !!i
   error.value = ''
   done.value = false
@@ -94,15 +104,17 @@ watch(() => props.issue, async (i) => {
       priority: i.priority || ''
     }
     // 详情（读大表，含 raw 提取的创建/更新/描述）
-    try { detail.value = await apiClient.getIssue(i.key) } catch { /* 详情缺失不阻塞编辑 */ }
-    try { transitions.value = await apiClient.getTransitions(i.key) } catch { /* 失败降级：仅当前状态 */ }
+    try { const v = await apiClient.getIssue(i.key); if (fresh()) detail.value = v } catch { /* 详情缺失不阻塞编辑 */ }
+    try { const v = await apiClient.getTransitions(i.key); if (fresh()) transitions.value = v } catch { /* 失败降级：仅当前状态 */ }
     if (prioritiesCache) priorities.value = prioritiesCache
     else {
-      try { priorities.value = prioritiesCache = await apiClient.getJiraPriorities() } catch { /* 降级文本输入 */ }
+      try { const v = await apiClient.getJiraPriorities(); if (fresh()) priorities.value = prioritiesCache = v } catch { /* 降级文本输入 */ }
     }
-    try { assignees.value = await apiClient.getAssignableUsers(i.key, i.assignee || '') } catch { /* 降级文本输入 */ }
+    try { const v = await apiClient.getAssignableUsers(i.key, i.assignee || ''); if (fresh()) assignees.value = v } catch { /* 降级文本输入 */ }
+    if (!fresh()) return
     await loadLinkedMeetings(i.key)
-    try { allMeetings.value = await apiClient.listMeetings() } catch { /* 会议列表缺失不阻塞 */ }
+    if (!fresh()) return
+    try { const v = await apiClient.listMeetings(); if (fresh()) allMeetings.value = v } catch { /* 会议列表缺失不阻塞 */ }
   }
 })
 
@@ -138,11 +150,11 @@ async function save() {
     }
     const r = await apiClient.updateIssue(i.key, body)
     done.value = true
-    if (r.issue) {
-      setTimeout(() => emit('closed', r.issue), 600)
-    } else {
-      setTimeout(() => emit('closed', null), 900)
-    }
+    const updated = r.issue || null
+    closeTimer = setTimeout(() => {
+      closeTimer = null
+      emit('closed', updated)
+    }, r.issue ? 600 : 900)
   } catch (e: any) {
     error.value = e.message
   } finally {
@@ -150,11 +162,17 @@ async function save() {
   }
 }
 
+let closeTimer: ReturnType<typeof setTimeout> | null = null
+function cancelCloseTimer() {
+  if (closeTimer) { clearTimeout(closeTimer); closeTimer = null }
+}
 function close(updated: Issue | null) {
   if (busy.value) return
+  cancelCloseTimer()
   open.value = false
   emit('closed', updated)
 }
+onUnmounted(cancelCloseTimer)
 
 const assigneeFocused = ref(false)
 const assigneeSearching = ref(false)
@@ -177,14 +195,20 @@ function updateSugPos() {
       : { top: (r.bottom + 4) + 'px' })
   }
 }
+let assigneeToken = 0
 async function searchAssigneeNow() {
   if (!props.issue) return
+  const key = props.issue.key
+  const q = form.value.assignee.trim()
+  const token = ++assigneeToken
   assigneeSearching.value = true
   try {
-    assignees.value = await apiClient.getAssignableUsers(props.issue.key, form.value.assignee.trim())
+    const v = await apiClient.getAssignableUsers(key, q)
+    if (token === assigneeToken && props.issue?.key === key) assignees.value = v
   } catch { /* 保留原列表 */ }
-  assigneeSearching.value = false
   await new Promise(r => setTimeout(r))
+  if (token !== assigneeToken || props.issue?.key !== key) return
+  assigneeSearching.value = false
   updateSugPos()
 }
 function searchAssignee() {
@@ -208,6 +232,18 @@ function pickAssignee(displayName: string) {
 function onAssigneeBlur() {
   setTimeout(() => { assigneeFocused.value = false }, 150)
 }
+
+// 建议列表 fixed 定位需随窗口滚动/缩放刷新
+function onViewportChange() {
+  if (assigneeFocused.value) updateSugPos()
+}
+window.addEventListener('scroll', onViewportChange, true)
+window.addEventListener('resize', onViewportChange)
+onUnmounted(() => {
+  window.removeEventListener('scroll', onViewportChange, true)
+  window.removeEventListener('resize', onViewportChange)
+  if (searchTimer) clearTimeout(searchTimer)
+})
 </script>
 
 <template>
@@ -226,7 +262,7 @@ function onAssigneeBlur() {
           <button class="x" @click="close(null)">×</button>
         </div>
 
-        <div class="body">
+        <div class="body" @scroll="updateSugPos">
           <!-- 详情信息（读大表） -->
           <div v-if="detail" class="detail">
             <div class="facts">
