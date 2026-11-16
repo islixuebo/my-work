@@ -7,6 +7,7 @@ import EditIssueDialog from './EditIssueDialog.vue'
 import DateRange from './DateRange.vue'
 import { useTableSort } from '../composables/useTableSort'
 import { useDateRange } from '../composables/useDateRange'
+import { buildIssueTree, useTreeCollapse, columnCompare } from '../composables/useIssueTree'
 
 const issues = ref<Issue[]>([])
 const loading = ref(false)
@@ -79,10 +80,12 @@ function onEdited(updated: Issue | null) {
   if (idx >= 0) issues.value[idx] = { ...issues.value[idx], ...updated }
 }
 
-const { sortBy, icon, sorted: sortedIssues } = useTableSort<Issue>(
+const { sortKey, sortDir, sortBy, icon, sorted: sortedIssues } = useTableSort<Issue>(
   filteredIssues,
   (i, k) => k === 'focus' ? (focusSet.value.has(i.key) ? 1 : 0) : (i as any)[k]
 )
+const { collapsed, toggleNode } = useTreeCollapse()
+const compareByColumn = computed(() => columnCompare(sortKey.value, sortDir.value, focusSet.value))
 
 const epicGroups = computed(() => {
   const m = new Map<string, Issue[]>()
@@ -92,7 +95,7 @@ const epicGroups = computed(() => {
     m.get(epic)!.push(i)
   }
   return [...m.entries()]
-    .map(([epic, items]) => ({ epic, items }))
+    .map(([epic, items]) => ({ epic, items, rows: buildIssueTree(items, collapsed.value, compareByColumn.value) }))
     .sort((a, b) => b.items.length - a.items.length)
 })
 
@@ -270,18 +273,22 @@ const columns = [
           </tr>
         </thead>
         <tbody>
-          <tr v-for="it in grp.items" :key="it.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td :title="it.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
-            <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
-            <td :title="it.type" style="padding:8px 10px;white-space:nowrap">{{ it.type }}</td>
-            <td :title="it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-              <span :style="{color: it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ it.status }}</span>
+          <tr v-for="row in grp.rows" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fafbfc' : '#fff'}">
+            <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
+              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
+              <span v-else style="display:inline-block;width:14px"></span>
+              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ row.it.key }}</a>
             </td>
-            <td :title="it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.assignee || '-' }}</td>
-            <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
+            <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400, color: row.it.type==='Epic' ? '#1a73e8' : '#1f2329'}">{{ row.it.summary }}</td>
+            <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
+            <td :title="row.it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+              <span :style="{color: row.it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ row.it.status }}</span>
+            </td>
+            <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
+            <td :title="row.it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ row.it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
-              <button @click="toggleFocus(it.key)" :title="focusSet.has(it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(it.key) ? '★' : '☆' }}</button>
-              <button @click="editing = it" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="toggleFocus(row.it.key)" :title="focusSet.has(row.it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(row.it.key) ? '★' : '☆' }}</button>
+              <button @click="editing = row.it" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>

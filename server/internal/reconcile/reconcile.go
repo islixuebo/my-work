@@ -11,6 +11,7 @@ type Issue struct {
 	StatusCategory string `json:"statusCategory"`
 	Assignee       string `json:"assignee"`
 	Duedate        string `json:"duedate"`
+	ParentKey      string `json:"parentKey"`
 	EpicKey        string `json:"epicKey"`
 	System         string `json:"system"`
 	SprintID       int    `json:"sprintId"`

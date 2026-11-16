@@ -279,11 +279,11 @@ func (h *Handler) Reconcile(c *gin.Context) {
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
 	for _, d := range base.Issues {
-		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
 	}
 	ci := make([]reconcile.Issue, 0, len(cur))
 	for _, i := range cur {
-		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
 	}
 	r := reconcile.Reconcile(bi, ci, time.Now())
 	c.JSON(http.StatusOK, gin.H{
@@ -538,11 +538,11 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
 	for _, d := range base.Issues {
-		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
 	}
 	ci := make([]reconcile.Issue, 0, len(cur))
 	for _, i := range cur {
-		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
 	}
 	r := reconcile.Reconcile(bi, ci, time.Now())
 
@@ -637,11 +637,11 @@ func (h *Handler) RiskAIAnalysis(c *gin.Context) {
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
 	for _, d := range base.Issues {
-		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
 	}
 	ci := make([]reconcile.Issue, 0, len(cur))
 	for _, i := range cur {
-		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
 	}
 	r := reconcile.Reconcile(bi, ci, time.Now())
 	analysis, err := cli.RiskAnalysis(context.Background(), base.SprintName, r)
@@ -662,7 +662,7 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 				relatedTasks = append(relatedTasks, gin.H{
 					"key": d.Key, "project": d.Project, "summary": d.Summary, "type": d.Type, "status": d.Status,
 					"statusCategory": d.StatusCategory, "assignee": d.Assignee, "reporter": d.Reporter,
-					"duedate": d.Duedate, "epicKey": d.EpicKey,
+					"duedate": d.Duedate, "parentKey": d.ParentKey, "epicKey": d.EpicKey,
 				})
 			}
 		}
@@ -689,11 +689,11 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 		if curIssues, err := h.reconcileCurrentIssues(context.Background(), base.Issues, cur.ID); err == nil {
 			bi := make([]reconcile.Issue, 0, len(base.Issues))
 			for _, d := range base.Issues {
-				bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
+				bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, Type: d.Type, Status: d.Status, Priority: d.Priority, StatusCategory: d.StatusCategory, Assignee: d.Assignee, Duedate: d.Duedate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, System: d.System, SprintID: d.SprintID})
 			}
 			ci := make([]reconcile.Issue, 0, len(curIssues))
 			for _, i := range curIssues {
-				ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
+				ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, Status: i.Status, Priority: i.Priority, StatusCategory: i.StatusCategory, Assignee: i.Assignee, Duedate: i.Duedate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, System: i.System, SprintID: i.SprintID})
 			}
 			r := reconcile.Reconcile(bi, ci, time.Now())
 			kpiOut = r.KPI
@@ -716,6 +716,7 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 				focusTasks = append(focusTasks, gin.H{
 					"key": d.Key, "summary": d.Summary, "type": d.Type, "status": d.Status,
 					"statusCategory": d.StatusCategory, "assignee": d.Assignee, "duedate": d.Duedate,
+					"parentKey": d.ParentKey, "epicKey": d.EpicKey,
 					"overdue": overdue, "sprintId": d.SprintID,
 				})
 			}

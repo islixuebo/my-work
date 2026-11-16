@@ -5,6 +5,7 @@ import type { HomeSummary, Issue, JiraConfig } from '../types'
 import EditIssueDialog from './EditIssueDialog.vue'
 import DateRange from './DateRange.vue'
 import { useDateRange } from '../composables/useDateRange'
+import { buildIssueTree, useTreeCollapse } from '../composables/useIssueTree'
 
 const emit = defineEmits(['focusChanged'])
 
@@ -96,8 +97,15 @@ function onEdited(updated: Issue | null) {
 }
 
 // 两张表按截止日做时间范围过滤（基线 KPI 数字本身不随范围/筛选变化）
-const relatedRows = computed(() => (summary.value?.relatedTasks ?? []).filter(t => dateRange.inRange(t.duedate) && matchesKpi(t.statusCategory, t.duedate || '')))
-const focusRows = computed(() => (summary.value?.focusTasks ?? []).filter(t => dateRange.inRange(t.duedate) && matchesKpi(t.statusCategory, t.duedate || '')))
+const { collapsed, toggleNode } = useTreeCollapse()
+const relatedRows = computed(() => buildIssueTree(
+  (summary.value?.relatedTasks ?? []).filter(t => dateRange.inRange(t.duedate) && matchesKpi(t.statusCategory, t.duedate || '')),
+  collapsed.value
+))
+const focusRows = computed(() => buildIssueTree(
+  (summary.value?.focusTasks ?? []).filter(t => dateRange.inRange(t.duedate) && matchesKpi(t.statusCategory, t.duedate || '')),
+  collapsed.value
+))
 
 const relatedColumns = [
   { k: 'key', t: 'Key', w: 110 },
@@ -175,20 +183,22 @@ const focusColumns = [
           </tr>
         </thead>
         <tbody>
-          <tr v-for="t in relatedRows" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td :title="t.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-              <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
+          <tr v-for="row in relatedRows" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fafbfc' : '#fff'}">
+            <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
+              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
+              <span v-else style="display:inline-block;width:14px"></span>
+              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ row.it.key }}</a>
             </td>
-            <td :title="t.project" style="padding:8px 10px;white-space:nowrap">{{ t.project }}</td>
-            <td :title="t.summary" style="padding:8px 10px">{{ t.summary }}</td>
-            <td :title="t.type" style="padding:8px 10px;white-space:nowrap">{{ t.type }}</td>
-            <td :title="t.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-              <span :style="{color: t.statusCategory==='done' ? '#15803d' : '#374151'}">{{ t.status }}</span>
+            <td :title="row.it.project" style="padding:8px 10px;white-space:nowrap">{{ row.it.project }}</td>
+            <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400}">{{ row.it.summary }}</td>
+            <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
+            <td :title="row.it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+              <span :style="{color: row.it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ row.it.status }}</span>
             </td>
-            <td :title="t.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.assignee || '-' }}</td>
-            <td :title="t.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ t.duedate || '-' }}</td>
+            <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
+            <td :title="row.it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ row.it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center">
-              <button @click="openEdit(t)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
+              <button @click="openEdit(row.it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
             </td>
           </tr>
         </tbody>
@@ -210,23 +220,25 @@ const focusColumns = [
           </tr>
         </thead>
         <tbody>
-          <tr v-for="t in focusRows" :key="t.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td :title="t.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-              <a :href="apiClient.browseUrl(t.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ t.key }}</a>
+          <tr v-for="row in focusRows" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fafbfc' : '#fff'}">
+            <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
+              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
+              <span v-else style="display:inline-block;width:14px"></span>
+              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ row.it.key }}</a>
             </td>
-            <td :title="t.summary" style="padding:8px 10px">{{ t.summary }}</td>
-            <td :title="t.type" style="padding:8px 10px;white-space:nowrap">{{ t.type }}</td>
-            <td :title="t.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-              <span :style="{color: t.statusCategory==='done' ? '#15803d' : '#374151'}">{{ t.status }}</span>
+            <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400}">{{ row.it.summary }}</td>
+            <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
+            <td :title="row.it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+              <span :style="{color: row.it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ row.it.status }}</span>
             </td>
-            <td :title="t.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.assignee || '-' }}</td>
-            <td :title="t.duedate || '-'" :style="{padding:'8px 10px', whiteSpace:'nowrap', color: t.overdue ? '#b91c1c' : '#374151', fontWeight: t.overdue ? 600 : 400}">
-              {{ t.duedate || '-' }}<span v-if="t.overdue" style="margin-left:4px;font-size:12px">已逾期</span>
+            <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
+            <td :title="row.it.duedate || '-'" :style="{padding:'8px 10px', whiteSpace:'nowrap', color: row.it.overdue ? '#b91c1c' : '#374151', fontWeight: row.it.overdue ? 600 : 400}">
+              {{ row.it.duedate || '-' }}<span v-if="row.it.overdue" style="margin-left:4px;font-size:12px">已逾期</span>
             </td>
-            <td :title="String(t.sprintId)" style="padding:8px 10px;white-space:nowrap">{{ t.sprintId }}</td>
+            <td :title="String(row.it.sprintId)" style="padding:8px 10px;white-space:nowrap">{{ row.it.sprintId }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
-              <button @click="removeFocus(t.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px" title="取消关注">★</button>
-              <button @click="openEdit({ key: t.key, project: '', summary: t.summary, type: t.type, status: t.status, statusCategory: t.statusCategory, assignee: t.assignee || '', duedate: t.duedate, epicKey: '' })" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="removeFocus(row.it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px" title="取消关注">★</button>
+              <button @click="openEdit({ key: row.it.key, project: '', summary: row.it.summary, type: row.it.type, status: row.it.status, statusCategory: row.it.statusCategory, assignee: row.it.assignee || '', duedate: row.it.duedate, epicKey: '' })" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>

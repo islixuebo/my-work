@@ -7,6 +7,7 @@ import DateRange from './DateRange.vue'
 import EditIssueDialog from './EditIssueDialog.vue'
 import { useTableSort } from '../composables/useTableSort'
 import { useDateRange } from '../composables/useDateRange'
+import { buildIssueTree, useTreeCollapse, columnCompare, type TreeRow } from '../composables/useIssueTree'
 
 const issues = ref<Issue[]>([])
 const user = ref('')
@@ -54,16 +55,7 @@ const { sortKey, sortDir, sortBy, icon, sorted: sortedIssues } = useTableSort<Is
   filteredIssues,
   (i, k) => k === 'focus' ? (focusSet.value.has(i.key) ? 1 : 0) : (i as any)[k]
 )
-// 用户选中的列排序（供树形视图复用，否则平铺/树形排序结果不一致）
-function compareByColumn(a: Issue, b: Issue): number {
-  if (!sortKey.value) return 0
-  const av = (sortKey.value === 'focus' ? (focusSet.value.has(a.key) ? 1 : 0) : (a as any)[sortKey.value]) ?? ''
-  const bv = (sortKey.value === 'focus' ? (focusSet.value.has(b.key) ? 1 : 0) : (b as any)[sortKey.value]) ?? ''
-  const na = Number(av), nb = Number(bv)
-  const dir = sortDir.value === 'asc' ? 1 : -1
-  if (av !== '' && bv !== '' && !isNaN(na) && !isNaN(nb)) return (na - nb) * dir
-  return String(av).localeCompare(String(bv), 'zh-CN') * dir
-}
+const compareByColumn = computed(() => columnCompare(sortKey.value, sortDir.value, focusSet.value))
 
 // 按项目分组（跨项目取「与我相关」任务）
 const projectGroups = computed(() => {
@@ -77,54 +69,12 @@ const projectGroups = computed(() => {
 })
 
 // —— 树型展示：项目 → Epic → 任务 → 子任务 ——
-interface TreeRow { it: Issue; depth: number; expandable: boolean }
-const collapsed = ref<Set<string>>(new Set())
-function toggleNode(key: string) {
-  const next = new Set(collapsed.value)
-  if (next.has(key)) next.delete(key)
-  else next.add(key)
-  collapsed.value = next
-}
+const { collapsed, toggleNode } = useTreeCollapse()
 
 const projectTrees = computed(() => {
-  const out: { project: string; label: string; count: number; rows: TreeRow[] }[] = []
+  const out: { project: string; label: string; count: number; rows: TreeRow<Issue>[] }[] = []
   for (const [project, items] of projectGroups.value) {
-    const byKey = new Map<string, Issue>()
-    for (const i of items) byKey.set(i.key, i)
-    // 挂接关系：子任务挂父任务；任务挂 Epic；父任务不在结果集时挂 Epic 或作为顶层
-    const childrenOf = new Map<string, Issue[]>()
-    const roots: Issue[] = []
-    for (const i of items) {
-      const pk = i.parentKey
-      if (pk && byKey.has(pk)) {
-        if (!childrenOf.has(pk)) childrenOf.set(pk, [])
-        childrenOf.get(pk)!.push(i)
-        continue
-      }
-      const ek = i.epicKey
-      if (ek && byKey.has(ek)) {
-        if (!childrenOf.has(ek)) childrenOf.set(ek, [])
-        childrenOf.get(ek)!.push(i)
-        continue
-      }
-      roots.push(i)
-    }
-    const sortIssues = (arr: Issue[]) => [...arr].sort((a, b) => {
-      const ca = childrenOf.get(a.key)?.length ?? 0
-      const cb = childrenOf.get(b.key)?.length ?? 0
-      if (ca !== cb) return cb - ca // 有子节点的（Epic/父任务）在前
-      const byCol = compareByColumn(a, b)
-      return byCol !== 0 ? byCol : a.key.localeCompare(b.key)
-    })
-    const rows: TreeRow[] = []
-    const walk = (list: Issue[], depth: number) => {
-      for (const it of sortIssues(list)) {
-        const kids = childrenOf.get(it.key) || []
-        rows.push({ it, depth, expandable: kids.length > 0 })
-        if (kids.length && !collapsed.value.has(it.key)) walk(kids, depth + 1)
-      }
-    }
-    walk(roots, 0)
+    const rows = buildIssueTree(items, collapsed.value, compareByColumn.value)
     out.push({ project, label: projectLabel(project), count: items.length, rows })
   }
   return out

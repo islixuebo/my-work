@@ -39,6 +39,8 @@ export interface MovedIssue {
   key: string
   summary: string
   type: string
+  parentKey?: string
+  epicKey?: string
   fromSprint: number
   toSprint: number
   duedate: string

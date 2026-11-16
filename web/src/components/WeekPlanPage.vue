@@ -6,6 +6,7 @@ import EditIssueDialog from './EditIssueDialog.vue'
 import DateRange from './DateRange.vue'
 import { jqlSearchUrl } from '../api/client'
 import { useDateRange } from '../composables/useDateRange'
+import { buildIssueTree, useTreeCollapse } from '../composables/useIssueTree'
 
 const props = defineProps<{ config: JiraConfig | null }>()
 
@@ -169,18 +170,23 @@ const focusKeys = computed<Issue[]>(() => {
   const all = [...result.value.completed, ...result.value.undone, ...result.value.added, ...result.value.overdue]
   return all.filter(i => focusSet.value.has(i.key) && dateRange.inRange(i.duedate))
 })
+const { collapsed, toggleNode } = useTreeCollapse()
+const focusTree = computed(() => buildIssueTree(focusKeys.value, collapsed.value))
 
-type Grp = { label: string; items: (Issue | MovedIssue)[] }
+type Grp = { label: string; items: (Issue | MovedIssue)[]; rows: ReturnType<typeof buildIssueTree<Issue | MovedIssue>> }
 const groups = computed<Grp[]>(() => {
   if (!result.value) return []
   const r = result.value
-  const f = (items: (Issue | MovedIssue)[]) => items.filter(i => dateRange.inRange((i as Issue).duedate || ''))
+  const f = (items: (Issue | MovedIssue)[]) => {
+    const filtered = items.filter(i => dateRange.inRange((i as Issue).duedate || ''))
+    return { items: filtered, rows: buildIssueTree(filtered, collapsed.value) }
+  }
   const list: Grp[] = [
-    { label: '已完成', items: f(r.completed) },
-    { label: '未完成', items: f(r.undone) },
-    { label: '移走（原周→现周）', items: f(r.moved) },
-    { label: '新增', items: f(r.added) },
-    { label: '逾期', items: f(r.overdue) }
+    { label: '已完成', ...f(r.completed) },
+    { label: '未完成', ...f(r.undone) },
+    { label: '移走（原周→现周）', ...f(r.moved) },
+    { label: '新增', ...f(r.added) },
+    { label: '逾期', ...f(r.overdue) }
   ]
   return kpiFilter.value ? list.filter(g => g.label === kpiFilter.value) : list
 })
@@ -330,15 +336,19 @@ async function onEdited(updated: Issue | null) {
           <col v-for="col in focusColumns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
         </colgroup>
         <tbody>
-          <tr v-for="it in focusKeys" :key="it.key" style="border-top:1px solid #f0f1f2;font-size:13px;background:#fffbeb">
-            <td :title="it.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
-            <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
-            <td :title="it.type" style="padding:8px 10px;white-space:nowrap">{{ it.type }}</td>
-            <td :title="it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.assignee || '-' }}</td>
-            <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
+          <tr v-for="row in focusTree" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fffdf5' : '#fffbeb'}">
+            <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
+              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
+              <span v-else style="display:inline-block;width:14px"></span>
+              <a :href="apiClient.browseUrl(row.it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ row.it.key }}</a>
+            </td>
+            <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400}">{{ row.it.summary }}</td>
+            <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
+            <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
+            <td :title="row.it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ row.it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
-              <button @click="toggleFocus(it.key)" :title="focusSet.has(it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button>
-              <button @click="openEdit(it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="toggleFocus(row.it.key)" :title="focusSet.has(row.it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button>
+              <button @click="openEdit(row.it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>
@@ -358,16 +368,20 @@ async function onEdited(updated: Issue | null) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="it in grp.items" :key="keyOf(it)" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td :title="keyOf(it)" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(keyOf(it), browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ keyOf(it) }}</a></td>
-            <td :title="summaryOf(it)" style="padding:8px 10px">{{ summaryOf(it) }}</td>
-            <td :title="typeOf(it)" style="padding:8px 10px;white-space:nowrap">{{ typeOf(it) }}</td>
-            <td :title="assigneeOf(it)" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ assigneeOf(it) }}</td>
-            <td :title="dueOf(it)" style="padding:8px 10px;white-space:nowrap">{{ dueOf(it) }}</td>
-            <td :title="movedOf(it) || ''" style="padding:8px 10px;white-space:nowrap"><span v-if="movedOf(it)" style="color:#b45309">{{ movedOf(it) }}</span></td>
+          <tr v-for="row in grp.rows" :key="keyOf(row.it)" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fafbfc' : '#fff'}">
+            <td :title="keyOf(row.it)" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
+              <span v-if="row.expandable" @click="toggleNode(keyOf(row.it))" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(keyOf(row.it)) ? '▸' : '▾' }}</span>
+              <span v-else style="display:inline-block;width:14px"></span>
+              <a :href="apiClient.browseUrl(keyOf(row.it), browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ keyOf(row.it) }}</a>
+            </td>
+            <td :title="summaryOf(row.it)" :style="{padding:'8px 10px', fontWeight: typeOf(row.it)==='Epic' ? 600 : 400}">{{ summaryOf(row.it) }}</td>
+            <td :title="typeOf(row.it)" style="padding:8px 10px;white-space:nowrap">{{ typeOf(row.it) }}</td>
+            <td :title="assigneeOf(row.it)" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ assigneeOf(row.it) }}</td>
+            <td :title="dueOf(row.it)" style="padding:8px 10px;white-space:nowrap">{{ dueOf(row.it) }}</td>
+            <td :title="movedOf(row.it) || ''" style="padding:8px 10px;white-space:nowrap"><span v-if="movedOf(row.it)" style="color:#b45309">{{ movedOf(row.it) }}</span></td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
-              <button @click="toggleFocus(keyOf(it))" :title="focusSet.has(keyOf(it)) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(keyOf(it)) ? '★' : '☆' }}</button>
-              <button @click="openEdit(it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="toggleFocus(keyOf(row.it))" :title="focusSet.has(keyOf(row.it)) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(keyOf(row.it)) ? '★' : '☆' }}</button>
+              <button @click="openEdit(row.it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>
