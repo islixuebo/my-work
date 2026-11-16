@@ -22,6 +22,7 @@ type IssueDoc struct {
 	Reporter       string `bson:"reporter"`
 	Duedate        string `bson:"duedate"`
 	DeliveryDate   string `bson:"deliveryDate"`
+	ParentKey      string `bson:"parentKey"`
 	EpicKey        string `bson:"epicKey"`
 	SprintID       int    `bson:"sprintId"`
 	System         string `bson:"system"`
@@ -330,6 +331,24 @@ func (s *Store) SaveProjectsMap(ctx context.Context, projects map[string]string)
 	return err
 }
 
+// GetExcludedProjects / SaveExcludedProjects：排除的项目 key 列表（_id=excluded），「我的任务」不展示。
+func (s *Store) GetExcludedProjects(ctx context.Context) ([]string, error) {
+	var doc struct {
+		Projects []string `bson:"projects"`
+	}
+	err := s.jiraConfig.FindOne(ctx, bson.M{"_id": "excluded"}).Decode(&doc)
+	if err == mongo.ErrNoDocuments {
+		return nil, nil
+	}
+	return doc.Projects, err
+}
+
+func (s *Store) SaveExcludedProjects(ctx context.Context, projects []string) error {
+	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "excluded"},
+		bson.M{"$set": bson.M{"projects": projects}}, options.Update().SetUpsert(true))
+	return err
+}
+
 // GetMyselfName / SaveMyselfName：当前用户 displayName 缓存（_id=myself），JIRA 不可用时兜底。
 func (s *Store) GetMyselfName(ctx context.Context) (string, error) {
 	var doc struct {
@@ -406,6 +425,7 @@ type Meeting struct {
 	Attendees string    `bson:"attendees" json:"attendees"`
 	Notes     string    `bson:"notes" json:"notes"`
 	Minutes   string    `bson:"minutes" json:"minutes"`
+	IssueKeys []string  `bson:"issueKeys" json:"issueKeys"` // 关联的 JIRA 任务 key
 	CreatedAt time.Time `bson:"createdAt" json:"createdAt"`
 	UpdatedAt time.Time `bson:"updatedAt" json:"updatedAt"`
 }
@@ -428,7 +448,7 @@ func (s *Store) ListMeetings(ctx context.Context) ([]Meeting, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ms []Meeting
+	ms := []Meeting{}
 	if err := cur.All(ctx, &ms); err != nil {
 		return nil, err
 	}
@@ -455,6 +475,7 @@ func (s *Store) UpdateMeeting(ctx context.Context, m *Meeting) error {
 		return mongo.ErrNoDocuments
 	}
 	m.CreatedAt = old.CreatedAt
+	m.IssueKeys = old.IssueKeys // 关联由任务弹窗维护，会议编辑不覆盖
 	m.UpdatedAt = time.Now()
 	_, err = s.meetings.ReplaceOne(ctx, bson.M{"_id": m.ID}, m)
 	return err
@@ -463,5 +484,50 @@ func (s *Store) UpdateMeeting(ctx context.Context, m *Meeting) error {
 // DeleteMeeting 删除会议。
 func (s *Store) DeleteMeeting(ctx context.Context, id string) error {
 	_, err := s.meetings.DeleteOne(ctx, bson.M{"_id": id})
+	return err
+}
+
+// MeetingsByIssue 返回关联了某 JIRA 任务的会议（数组字段匹配）。
+func (s *Store) MeetingsByIssue(ctx context.Context, issueKey string) ([]Meeting, error) {
+	opts := options.Find().SetSort(bson.D{{"metAt", -1}, {"createdAt", -1}})
+	cur, err := s.meetings.Find(ctx, bson.M{"issueKeys": issueKey}, opts)
+	if err != nil {
+		return nil, err
+	}
+	ms := []Meeting{}
+	if err := cur.All(ctx, &ms); err != nil {
+		return nil, err
+	}
+	return ms, nil
+}
+
+// LinkMeetingIssue 给会议添加一个关联任务（去重，兼容旧文档无 issueKeys 字段）。
+func (s *Store) LinkMeetingIssue(ctx context.Context, meetingID, issueKey string) error {
+	pipeline := []bson.M{{"$set": bson.M{
+		"issueKeys": bson.M{"$cond": []any{
+			bson.M{"$isArray": "$issueKeys"},
+			bson.M{"$setUnion": []any{"$issueKeys", []string{issueKey}}},
+			[]string{issueKey},
+		}},
+		"updatedAt": time.Now(),
+	}}}
+	_, err := s.meetings.UpdateOne(ctx, bson.M{"_id": meetingID}, pipeline)
+	return err
+}
+
+// UnlinkMeetingIssue 移除会议的一个关联任务（兼容旧文档无 issueKeys 字段）。
+func (s *Store) UnlinkMeetingIssue(ctx context.Context, meetingID, issueKey string) error {
+	pipeline := []bson.M{{"$set": bson.M{
+		"issueKeys": bson.M{"$cond": []any{
+			bson.M{"$isArray": "$issueKeys"},
+			bson.M{"$filter": bson.M{
+				"input": "$issueKeys", "as": "k",
+				"cond": bson.M{"$ne": []string{"$$k", issueKey}},
+			}},
+			[]string{},
+		}},
+		"updatedAt": time.Now(),
+	}}}
+	_, err := s.meetings.UpdateOne(ctx, bson.M{"_id": meetingID}, pipeline)
 	return err
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, computed } from 'vue'
 import { apiClient } from '../api/client'
-import type { Issue, TransitionInfo } from '../types'
+import type { Issue, TransitionInfo, Meeting } from '../types'
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 function debounce(fn: () => void, ms: number) {
@@ -21,6 +21,48 @@ const priorities = ref<{ id: string; name: string }[]>([])
 const assignees = ref<{ name: string; displayName: string }[]>([])
 const detail = ref<any>(null)
 
+// 任务关联的会议纪要
+const linkedMeetings = ref<Meeting[]>([])
+const allMeetings = ref<Meeting[]>([])
+const selectedMeetingId = ref('')
+const linkBusy = ref(false)
+const linkErr = ref('')
+const availableMeetings = computed(() => {
+  const linked = new Set(linkedMeetings.value.map(m => m.id))
+  return allMeetings.value.filter(m => !linked.has(m.id))
+})
+
+async function loadLinkedMeetings(key: string) {
+  try { linkedMeetings.value = await apiClient.getIssueMeetings(key) } catch { linkedMeetings.value = [] }
+}
+async function linkMeeting() {
+  if (!props.issue || !selectedMeetingId.value) return
+  linkBusy.value = true
+  linkErr.value = ''
+  try {
+    await apiClient.linkIssueMeeting(props.issue.key, selectedMeetingId.value)
+    selectedMeetingId.value = ''
+    await loadLinkedMeetings(props.issue.key)
+  } catch (e: any) {
+    linkErr.value = '关联失败：' + e.message
+  } finally {
+    linkBusy.value = false
+  }
+}
+async function unlinkMeeting(id: string) {
+  if (!props.issue) return
+  linkBusy.value = true
+  linkErr.value = ''
+  try {
+    await apiClient.unlinkIssueMeeting(props.issue.key, id)
+    await loadLinkedMeetings(props.issue.key)
+  } catch (e: any) {
+    linkErr.value = '移除失败：' + e.message
+  } finally {
+    linkBusy.value = false
+  }
+}
+
 // 优先级是全局列表，跨打开缓存避免重复请求
 let prioritiesCache: { id: string; name: string }[] | null = null
 
@@ -39,6 +81,10 @@ watch(() => props.issue, async (i) => {
   transitions.value = []
   assignees.value = []
   detail.value = null
+  linkedMeetings.value = []
+  allMeetings.value = []
+  selectedMeetingId.value = ''
+  linkErr.value = ''
   if (i) {
     form.value = {
       summary: i.summary,
@@ -55,6 +101,8 @@ watch(() => props.issue, async (i) => {
       try { priorities.value = prioritiesCache = await apiClient.getJiraPriorities() } catch { /* 降级文本输入 */ }
     }
     try { assignees.value = await apiClient.getAssignableUsers(i.key, i.assignee || '') } catch { /* 降级文本输入 */ }
+    await loadLinkedMeetings(i.key)
+    try { allMeetings.value = await apiClient.listMeetings() } catch { /* 会议列表缺失不阻塞 */ }
   }
 })
 
@@ -193,6 +241,27 @@ function onAssigneeBlur() {
               <div class="fk" style="margin-bottom:4px">描述</div>
               <div class="descText">{{ detail.description }}</div>
             </div>
+          </div>
+
+          <!-- 关联会议纪要（独立于 JIRA 保存，即时生效） -->
+          <div class="linkSec">
+            <div class="lkHead">关联会议纪要 <span class="sepTip">与会议管理双向关联，操作即时生效</span></div>
+            <div v-if="linkedMeetings.length" class="lkList">
+              <div v-for="m in linkedMeetings" :key="m.id" class="lkItem">
+                <span class="lkTitle" :title="m.title">{{ m.title || '（无主题）' }}</span>
+                <span class="lkTime">{{ m.metAt ? m.metAt.replace('T', ' ') : '-' }}</span>
+                <button class="lkDel" :disabled="linkBusy" title="移除关联" @click="unlinkMeeting(m.id)">移除</button>
+              </div>
+            </div>
+            <div v-else class="lkEmpty">暂无关联会议</div>
+            <div class="lkAdd">
+              <select v-model="selectedMeetingId" class="inp" :disabled="linkBusy">
+                <option value="">选择会议纪要进行关联…</option>
+                <option v-for="m in availableMeetings" :key="m.id" :value="m.id">{{ m.title || '（无主题）' }} · {{ m.metAt ? m.metAt.replace('T', ' ') : '-' }}</option>
+              </select>
+              <button class="btn ghost" :disabled="linkBusy || !selectedMeetingId" @click="linkMeeting">{{ linkBusy ? '处理中…' : '添加关联' }}</button>
+            </div>
+            <div v-if="linkErr" class="hint warn">{{ linkErr }}</div>
           </div>
 
           <div class="sep">编辑 <span class="sepTip">以下改动保存后反传 JIRA</span></div>
@@ -336,6 +405,31 @@ function onAssigneeBlur() {
   color: #374151; background: #fff; border: 1px solid #eef0f3; border-radius: 8px; padding: 10px 12px;
   max-height: 140px; overflow: auto;
 }
+
+/* 关联会议纪要区 */
+.linkSec {
+  grid-column: 1 / -1; background: #f8fafc; border: 1px solid #eef0f3;
+  border-radius: 10px; padding: 12px 14px;
+}
+.lkHead { font-size: 13px; font-weight: 600; color: #0f766e; margin-bottom: 8px; }
+.lkList { display: flex; flex-direction: column; gap: 6px; }
+.lkItem {
+  display: flex; align-items: center; gap: 10px;
+  background: #fff; border: 1px solid #e5e6eb; border-radius: 7px; padding: 6px 10px;
+  font-size: 13px;
+}
+.lkTitle { color: #1f2329; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lkTime { margin-left: auto; color: #9ca3af; font-size: 12px; white-space: nowrap; }
+.lkDel {
+  border: none; background: none; cursor: pointer; flex-shrink: 0;
+  color: #b91c1c; font-size: 12px; padding: 2px 6px; border-radius: 5px;
+}
+.lkDel:hover:not(:disabled) { background: #fef2f2; }
+.lkDel:disabled { opacity: .5; cursor: not-allowed; }
+.lkEmpty { font-size: 12px; color: #9ca3af; padding: 2px 0 6px; }
+.lkAdd { display: flex; gap: 8px; margin-top: 8px; }
+.lkAdd .inp { flex: 1; }
+.lkAdd .btn { flex-shrink: 0; padding: 6px 14px; }
 
 .sep {
   grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px;

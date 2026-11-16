@@ -7,6 +7,7 @@ type Issue struct {
 	Summary        string `json:"summary"`
 	Type           string `json:"type"`
 	StatusCategory string `json:"statusCategory"`
+	Assignee       string `json:"assignee"`
 	Duedate        string `json:"duedate"`
 	SprintID       int    `json:"sprintId"`
 }

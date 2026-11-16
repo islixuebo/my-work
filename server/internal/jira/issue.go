@@ -32,6 +32,7 @@ type Issue struct {
 	Reporter       string          `json:"reporter"`
 	Duedate        string          `json:"duedate"`
 	DeliveryDate   string          `json:"deliveryDate,omitempty"`
+	ParentKey      string          `json:"parentKey,omitempty"`
 	EpicKey        string          `json:"epicKey"`
 	SprintID       int             `json:"sprintId"`
 	System         string          `json:"system"`
@@ -79,9 +80,22 @@ type issueFields struct {
 	} `json:"reporter"`
 	Duedate string          `json:"duedate"`
 	DeliveryDate string     `json:"customfield_10300"` // 交付日（SDCDN 数字化需求）
+	Parent  json.RawMessage `json:"parent"`            // 子任务的父任务
 	Epic    json.RawMessage `json:"customfield_10107"`
 	Sprint  json.RawMessage `json:"customfield_10108"`
 	System  json.RawMessage `json:"customfield_10348"`
+}
+
+// parentKeyOf 提取父任务 key（{"id":"...","key":"XXX-1",...}）。
+func parentKeyOf(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var obj struct{ Key string `json:"key"` }
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		return obj.Key
+	}
+	return ""
 }
 
 // epicKeyOf 兼容 Epic 字段两种形态：{"key":"..."} 对象 或 字符串。
@@ -320,6 +334,7 @@ func (c *Client) searchJQL(jql string) ([]Issue, error) {
 				Reporter:       f.Reporter.DisplayName,
 				Duedate:        f.Duedate,
 				DeliveryDate:   f.DeliveryDate,
+				ParentKey:      parentKeyOf(f.Parent),
 				EpicKey:        epicKeyOf(f.Epic),
 				SprintID:       sprintIDOf(f.Sprint),
 				System:         systemOf(f.System),

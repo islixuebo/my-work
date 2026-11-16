@@ -184,6 +184,7 @@ const columns = [
   { k: 'summary', t: '标题', w: 0 },
   { k: 'type', t: '类型', w: 90 },
   { k: 'status', t: '状态', w: 130 },
+  { k: 'assignee', t: '经办人', w: 110 },
   { k: 'duedate', t: '截止日', w: 100 },
   { k: 'ops', t: '操作', w: 90 },
 ]
@@ -275,6 +276,7 @@ const columns = [
             <td :title="it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <span :style="{color: it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ it.status }}</span>
             </td>
+            <td :title="it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.assignee || '-' }}</td>
             <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
               <button @click="toggleFocus(it.key)" :title="focusSet.has(it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(it.key) ? '★' : '☆' }}</button>

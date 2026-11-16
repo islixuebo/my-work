@@ -108,6 +108,7 @@ const focusColumns = [
   { k: 'summary', t: '标题', w: 0 },
   { k: 'type', t: '类型', w: 90 },
   { k: 'status', t: '状态', w: 120 },
+  { k: 'assignee', t: '经办人', w: 110 },
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'sprintId', t: '所属Sprint', w: 90 },
   { k: 'op', t: '操作', w: 90 },
@@ -212,13 +213,14 @@ const focusColumns = [
             <td :title="t.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
               <span :style="{color: t.statusCategory==='done' ? '#15803d' : '#374151'}">{{ t.status }}</span>
             </td>
+            <td :title="t.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.assignee || '-' }}</td>
             <td :title="t.duedate || '-'" :style="{padding:'8px 10px', whiteSpace:'nowrap', color: t.overdue ? '#b91c1c' : '#374151', fontWeight: t.overdue ? 600 : 400}">
               {{ t.duedate || '-' }}<span v-if="t.overdue" style="margin-left:4px;font-size:12px">已逾期</span>
             </td>
             <td :title="String(t.sprintId)" style="padding:8px 10px;white-space:nowrap">{{ t.sprintId }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
               <button @click="removeFocus(t.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px" title="取消关注">★</button>
-              <button @click="openEdit({ key: t.key, project: '', summary: t.summary, type: t.type, status: t.status, statusCategory: t.statusCategory, assignee: '', duedate: t.duedate, epicKey: '' })" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="openEdit({ key: t.key, project: '', summary: t.summary, type: t.type, status: t.status, statusCategory: t.statusCategory, assignee: t.assignee || '', duedate: t.duedate, epicKey: '' })" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>

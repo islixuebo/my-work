@@ -89,6 +89,18 @@ export const apiClient = {
   browseUrl: (key: string, browse?: string) => `${browse || BROWSE}/${key}`,
 
   getRelatedConfig: () => get<{ projects: RelatedProject[] }>('/api/related/config'),
+  getProjectList: () => get<{ projects: Record<string, string> }>('/api/projects'),
+  getExcludedProjects: () => get<{ projects: string[] }>('/api/excluded-projects'),
+  updateExcludedProjects: async (projects: string[]) => {
+    const r = await fetch('/api/excluded-projects', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projects })
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as { ok: boolean; projects: string[] }
+  },
   updateRelatedConfig: async (projects: RelatedProject[]) => {
     const r = await fetch('/api/related/config', {
       method: 'PUT',
@@ -184,5 +196,20 @@ export const apiClient = {
     const data = await r.json()
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { minutes?: string; error?: string; message?: string }
+  },
+
+  getIssueMeetings: (key: string) => get<Meeting[]>(`/api/issues/${encodeURIComponent(key)}/meetings`),
+  linkIssueMeeting: async (key: string, meetingId: string) => {
+    const r = await fetch(`/api/issues/${encodeURIComponent(key)}/meetings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ meetingId })
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+  },
+  unlinkIssueMeeting: async (key: string, meetingId: string) => {
+    const r = await fetch(`/api/issues/${encodeURIComponent(key)}/meetings/${encodeURIComponent(meetingId)}`, { method: 'DELETE' })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
   }
 }

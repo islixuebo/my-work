@@ -19,6 +19,7 @@ export interface Issue {
   reporter?: string
   duedate: string
   deliveryDate?: string
+  parentKey?: string
   epicKey: string
   sprintId: number
   system: string
@@ -98,6 +99,7 @@ export interface FocusTask {
   type: string
   status: string
   statusCategory: string
+  assignee: string
   duedate: string
   overdue: boolean
   sprintId: number
@@ -152,6 +154,7 @@ export interface Meeting {
   attendees: string
   notes: string
   minutes: string
+  issueKeys: string[]
   createdAt: string
   updatedAt: string
 }

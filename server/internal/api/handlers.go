@@ -57,7 +57,7 @@ func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
 		docs = append(docs, store.IssueDoc{
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
-			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
 			Raw: i.RawMap(),
 		})
 	}
@@ -81,7 +81,7 @@ func (h *Handler) sprintIssuesFromCache(sprintID int) ([]jira.Issue, error) {
 		issues = append(issues, jira.Issue{
 			Key: d.Key, Project: d.Project, Summary: d.Summary, Type: d.Type, Status: d.Status,
 			StatusCategory: d.StatusCategory, Priority: d.Priority, Assignee: d.Assignee, Reporter: d.Reporter,
-			Duedate: d.Duedate, DeliveryDate: d.DeliveryDate, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System,
+			Duedate: d.Duedate, DeliveryDate: d.DeliveryDate, ParentKey: d.ParentKey, EpicKey: d.EpicKey, SprintID: d.SprintID, System: d.System,
 		})
 	}
 	return issues, nil
@@ -192,7 +192,7 @@ func (h *Handler) CreateBaseline(c *gin.Context) {
 		docs = append(docs, store.IssueDoc{
 			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
-			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
 			Raw: i.RawMap(),
 		})
 	}
@@ -239,11 +239,11 @@ func (h *Handler) Reconcile(c *gin.Context) {
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
 	for _, d := range base.Issues {
-		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, SprintID: d.SprintID, Duedate: d.Duedate})
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, Assignee: d.Assignee, SprintID: d.SprintID, Duedate: d.Duedate})
 	}
 	ci := make([]reconcile.Issue, 0, len(cur))
 	for _, i := range cur {
-		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, SprintID: i.SprintID, Duedate: i.Duedate})
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, Assignee: i.Assignee, SprintID: i.SprintID, Duedate: i.Duedate})
 	}
 	r := reconcile.Reconcile(bi, ci, time.Now())
 	c.JSON(http.StatusOK, gin.H{
@@ -494,11 +494,11 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
 	for _, d := range base.Issues {
-		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, SprintID: d.SprintID, Duedate: d.Duedate})
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, Assignee: d.Assignee, SprintID: d.SprintID, Duedate: d.Duedate})
 	}
 	ci := make([]reconcile.Issue, 0, len(cur))
 	for _, i := range cur {
-		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, SprintID: i.SprintID, Duedate: i.Duedate})
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, Assignee: i.Assignee, SprintID: i.SprintID, Duedate: i.Duedate})
 	}
 	r := reconcile.Reconcile(bi, ci, time.Now())
 
@@ -593,11 +593,11 @@ func (h *Handler) RiskAIAnalysis(c *gin.Context) {
 	}
 	bi := make([]reconcile.Issue, 0, len(base.Issues))
 	for _, d := range base.Issues {
-		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, SprintID: d.SprintID, Duedate: d.Duedate})
+		bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, Assignee: d.Assignee, SprintID: d.SprintID, Duedate: d.Duedate})
 	}
 	ci := make([]reconcile.Issue, 0, len(cur))
 	for _, i := range cur {
-		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, SprintID: i.SprintID, Duedate: i.Duedate})
+		ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, Assignee: i.Assignee, SprintID: i.SprintID, Duedate: i.Duedate})
 	}
 	r := reconcile.Reconcile(bi, ci, time.Now())
 	analysis, err := cli.RiskAnalysis(context.Background(), base.SprintName, r)
@@ -645,11 +645,11 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 		if curIssues, err := h.sprintIssuesFromCache(cur.ID); err == nil {
 			bi := make([]reconcile.Issue, 0, len(base.Issues))
 			for _, d := range base.Issues {
-				bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, SprintID: d.SprintID, Duedate: d.Duedate})
+				bi = append(bi, reconcile.Issue{Key: d.Key, Summary: d.Summary, StatusCategory: d.StatusCategory, Assignee: d.Assignee, SprintID: d.SprintID, Duedate: d.Duedate})
 			}
 			ci := make([]reconcile.Issue, 0, len(curIssues))
 			for _, i := range curIssues {
-				ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, SprintID: i.SprintID, Duedate: i.Duedate})
+				ci = append(ci, reconcile.Issue{Key: i.Key, Summary: i.Summary, Type: i.Type, StatusCategory: i.StatusCategory, Assignee: i.Assignee, SprintID: i.SprintID, Duedate: i.Duedate})
 			}
 			r := reconcile.Reconcile(bi, ci, time.Now())
 			kpiOut = r.KPI
@@ -671,7 +671,7 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 				}
 				focusTasks = append(focusTasks, gin.H{
 					"key": d.Key, "summary": d.Summary, "type": d.Type, "status": d.Status,
-					"statusCategory": d.StatusCategory, "duedate": d.Duedate,
+					"statusCategory": d.StatusCategory, "assignee": d.Assignee, "duedate": d.Duedate,
 					"overdue": overdue, "sprintId": d.SprintID,
 				})
 			}
@@ -694,7 +694,7 @@ func issueOut(docs []store.IssueDoc) []gin.H {
 		out = append(out, gin.H{
 			"key": d.Key, "project": d.Project, "summary": d.Summary, "type": d.Type,
 			"status": d.Status, "statusCategory": d.StatusCategory, "priority": d.Priority,
-			"assignee": d.Assignee, "reporter": d.Reporter, "duedate": d.Duedate, "deliveryDate": d.DeliveryDate, "epicKey": d.EpicKey, "sprintId": d.SprintID,
+			"assignee": d.Assignee, "reporter": d.Reporter, "duedate": d.Duedate, "deliveryDate": d.DeliveryDate, "parentKey": d.ParentKey, "epicKey": d.EpicKey, "sprintId": d.SprintID,
 			"system": d.System,
 		})
 	}
@@ -729,17 +729,84 @@ func (h *Handler) ListMyIssues(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	// 项目 key→中文名：实时拉取并缓存，JIRA 不可达时用缓存兜底
-	projects := map[string]string{}
+	// 排除项目过滤（配置管理 → 项目排除）
+	excluded, _ := h.st.GetExcludedProjects(ctx)
+	if len(excluded) > 0 {
+		exSet := make(map[string]bool, len(excluded))
+		for _, p := range excluded {
+			exSet[p] = true
+		}
+		filtered := docs[:0]
+		for _, d := range docs {
+			if !exSet[d.Project] {
+				filtered = append(filtered, d)
+			}
+		}
+		docs = filtered
+	}
+	projects, _ := h.projectsMap(ctx)
+	c.JSON(http.StatusOK, gin.H{"user": user, "issues": issueOut(docs), "projects": projects})
+}
+
+// projectsMap 项目 key→中文名：实时拉取并缓存，JIRA 不可达时用缓存兜底。
+func (h *Handler) projectsMap(ctx context.Context) (map[string]string, error) {
 	if ps, err := h.jc.ListProjects(); err == nil {
+		projects := make(map[string]string, len(ps))
 		for _, p := range ps {
 			projects[p.Key] = p.Name
 		}
-		_ = h.st.SaveProjectsMap(ctx, projects)
-	} else if cached, e := h.st.GetProjectsMap(ctx); e == nil && cached != nil {
-		projects = cached
+		if err := h.st.SaveProjectsMap(ctx, projects); err != nil {
+			return projects, err
+		}
+		return projects, nil
 	}
-	c.JSON(http.StatusOK, gin.H{"user": user, "issues": issueOut(docs), "projects": projects})
+	cached, err := h.st.GetProjectsMap(ctx)
+	if cached == nil {
+		return map[string]string{}, err
+	}
+	return cached, err
+}
+
+// GetProjectsList 返回全部 JIRA 项目（key→中文名）。
+func (h *Handler) GetProjectsList(c *gin.Context) {
+	projects, err := h.projectsMap(context.Background())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"projects": projects})
+}
+
+// GetExcludedProjects 返回排除的项目 key 列表。
+func (h *Handler) GetExcludedProjects(c *gin.Context) {
+	projects, err := h.st.GetExcludedProjects(context.Background())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if projects == nil {
+		projects = []string{}
+	}
+	c.JSON(http.StatusOK, gin.H{"projects": projects})
+}
+
+// PutExcludedProjects 保存排除的项目 key 列表。
+func (h *Handler) PutExcludedProjects(c *gin.Context) {
+	var body struct {
+		Projects []string `json:"projects"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if body.Projects == nil {
+		body.Projects = []string{}
+	}
+	if err := h.st.SaveExcludedProjects(context.Background(), body.Projects); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "projects": body.Projects})
 }
 
 // ListJiraPriorities JIRA 优先级列表（编辑弹窗下拉用）。
@@ -904,7 +971,7 @@ func (h *Handler) UpdateIssue(c *gin.Context) {
 	docs := []store.IssueDoc{{
 		Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
 		StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
-		Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
+		Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey, SprintID: i.SprintID, System: i.System,
 		Raw: i.RawMap(),
 	}}
 	if err := h.st.UpsertIssues(context.Background(), docs); err != nil {
@@ -1061,6 +1128,41 @@ func (h *Handler) GenerateMeetingMinutes(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"minutes": minutes})
 }
 
+// ListIssueMeetings 返回关联了某 JIRA 任务的会议列表。
+func (h *Handler) ListIssueMeetings(c *gin.Context) {
+	ms, err := h.st.MeetingsByIssue(context.Background(), c.Param("key"))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, ms)
+}
+
+// LinkIssueMeeting 把任务关联到某会议（body: meetingId）。
+func (h *Handler) LinkIssueMeeting(c *gin.Context) {
+	var body struct {
+		MeetingID string `json:"meetingId"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.MeetingID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "meetingId 必填"})
+		return
+	}
+	if err := h.st.LinkMeetingIssue(context.Background(), body.MeetingID, c.Param("key")); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+// UnlinkIssueMeeting 移除任务与某会议的关联。
+func (h *Handler) UnlinkIssueMeeting(c *gin.Context) {
+	if err := h.st.UnlinkMeetingIssue(context.Background(), c.Param("id"), c.Param("key")); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/sync", h.Sync)
 	r.GET("/api/my-issues", h.ListMyIssues)
@@ -1068,6 +1170,9 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/issues/:key", h.GetIssue)
 	r.GET("/api/issues/:key/transitions", h.GetIssueTransitions)
 	r.GET("/api/issues/:key/assignees", h.ListAssignableUsers)
+	r.GET("/api/issues/:key/meetings", h.ListIssueMeetings)
+	r.POST("/api/issues/:key/meetings", h.LinkIssueMeeting)
+	r.DELETE("/api/issues/:key/meetings/:id", h.UnlinkIssueMeeting)
 	r.GET("/api/jira/priorities", h.ListJiraPriorities)
 	r.PUT("/api/issues/:key", h.UpdateIssue)
 	r.GET("/api/digital-projects", h.ListDigitalProjects)
@@ -1087,6 +1192,9 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.PUT("/api/ai/config", h.PutAIConfig)
 	r.GET("/api/related/config", h.GetRelatedConfig)
 	r.PUT("/api/related/config", h.PutRelatedConfig)
+	r.GET("/api/projects", h.GetProjectsList)
+	r.GET("/api/excluded-projects", h.GetExcludedProjects)
+	r.PUT("/api/excluded-projects", h.PutExcludedProjects)
 	r.POST("/api/ai/config/test", h.TestAIConfig)
 	r.POST("/api/ai/models", h.ListAIModels)
 	r.POST("/api/sprints/:id/report", h.GenerateReport)

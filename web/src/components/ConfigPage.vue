@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch, inject, onMounted } from 'vue'
+import { ref, watch, inject, onMounted, computed } from 'vue'
 import { apiClient } from '../api/client'
 import type { JiraConfig, RelatedProject } from '../types'
+import MultiSelect from './MultiSelect.vue'
 
 const props = defineProps<{ config: JiraConfig | null }>()
 const emit = defineEmits(['saved'])
@@ -55,7 +56,53 @@ onMounted(async () => {
   try {
     related.value = (await apiClient.getRelatedConfig()).projects
   } catch { /* ignore */ }
+  try {
+    const [pl, ex] = await Promise.all([apiClient.getProjectList(), apiClient.getExcludedProjects()])
+    projectNames.value = pl.projects
+    excluded.value = ex.projects
+  } catch { /* ignore */ }
 })
+
+// —— 项目排除配置 ——
+const projectNames = ref<Record<string, string>>({})
+const excluded = ref<string[]>([])
+const excludeMsg = ref('')
+const excludeMsgType = ref<'ok' | 'err'>('ok')
+const excludeBusy = ref(false)
+
+// 项目中文名（缺失时仅显示 KEY），同「我的任务」页口径
+function projectLabel(key: string): string {
+  const name = projectNames.value[key]
+  if (!name) return key
+  return `${name} (${key})`
+}
+function projectKeyFromLabel(label: string): string {
+  const m = label.match(/\(([^)]+)\)$/)
+  return m ? m[1] : label
+}
+const allProjectOptions = computed(() => Object.keys(projectNames.value).sort().map(projectLabel))
+const excludedLabels = computed({
+  get: () => excluded.value.map(projectLabel),
+  set: (labels: string[]) => { excluded.value = labels.map(projectKeyFromLabel) }
+})
+
+async function saveExcluded() {
+  excludeBusy.value = true
+  excludeMsg.value = ''
+  try {
+    await apiClient.updateExcludedProjects(excluded.value)
+    setExcludeMsg(`保存成功，排除 ${excluded.value.length} 个项目，「我的任务」已按新配置生效`, 'ok')
+  } catch (e: any) {
+    setExcludeMsg('保存失败：' + e.message, 'err')
+  } finally {
+    excludeBusy.value = false
+  }
+}
+
+function setExcludeMsg(text: string, type: 'ok' | 'err') {
+  excludeMsg.value = text
+  excludeMsgType.value = type
+}
 
 // —— 与我相关配置 ——
 const related = ref<RelatedProject[]>([])
@@ -193,12 +240,13 @@ const btnTest = 'padding:8px 18px;border:1px solid #1a73e8;background:#fff;color
 const btnSave = 'padding:8px 22px;border:none;background:#1a73e8;color:#fff;border-radius:6px;cursor:pointer;font-size:13px'
 
 // —— Tab 页签 ——
-type TabKey = 'jira' | 'ai' | 'related'
+type TabKey = 'jira' | 'ai' | 'related' | 'exclude'
 const activeTab = ref<TabKey>('jira')
 const tabs: { key: TabKey; label: string; ok: () => boolean }[] = [
   { key: 'jira', label: 'JIRA 数据源', ok: () => !!props.config?.configured },
   { key: 'ai', label: 'DeepSeek AI', ok: () => aiConfigured.value },
   { key: 'related', label: '与我相关', ok: () => related.value.length > 0 },
+  { key: 'exclude', label: '项目排除', ok: () => excluded.value.length > 0 },
 ]
 function tabBtn(t: (typeof tabs)[number]) {
   const active = activeTab.value === t.key
@@ -317,7 +365,7 @@ function msgStyle(type: 'ok' | 'err') {
       </section>
 
       <!-- 与我相关 -->
-      <section v-else>
+      <section v-else-if="activeTab==='related'">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
           <h3 :style="cardTitle">与我相关</h3>
           <span :style="badge(related.length > 0)">{{ related.length ? `${related.length} 个项目` : '未配置' }}</span>
@@ -359,6 +407,32 @@ function msgStyle(type: 'ok' | 'err') {
           <button :disabled="relatedBusy" @click="saveRelated" :style="btnSave">保存</button>
         </div>
         <p v-if="relatedMsg" :style="msgStyle(relatedMsgType)">{{ relatedMsg }}</p>
+      </section>
+
+      <!-- 项目排除 -->
+      <section v-else>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+          <h3 :style="cardTitle">项目排除</h3>
+          <span :style="badge(excluded.length > 0)">{{ excluded.length ? `已排除 ${excluded.length} 个项目` : '未排除任何项目' }}</span>
+        </div>
+        <p :style="cardDesc">
+          被排除的项目不会出现在「我的任务」中（数字化项目/数字化需求/周计划不受影响）。从下拉选择要排除的项目，保存后即时生效。
+        </p>
+
+        <div style="margin-top:16px;max-width:520px">
+          <label :style="field">选择要排除的项目（可多选搜索，共 {{ allProjectOptions.length }} 个项目）</label>
+          <div style="margin-top:8px">
+            <MultiSelect v-model="excludedLabels" :options="allProjectOptions" placeholder="不排除任何项目" />
+          </div>
+          <p v-if="excluded.length" style="margin:10px 0 0;font-size:12px;color:#6b7280;line-height:1.8">
+            当前已排除：{{ excluded.map(projectLabel).join('、') }}
+          </p>
+        </div>
+
+        <div style="margin-top:20px">
+          <button :disabled="excludeBusy" @click="saveExcluded" :style="btnSave">保存</button>
+        </div>
+        <p v-if="excludeMsg" :style="msgStyle(excludeMsgType)">{{ excludeMsg }}</p>
       </section>
     </div>
   </div>

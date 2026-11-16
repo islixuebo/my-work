@@ -188,6 +188,7 @@ const groups = computed<Grp[]>(() => {
 function keyOf(it: Issue | MovedIssue): string { return it.key }
 function summaryOf(it: Issue | MovedIssue): string { return it.summary }
 function typeOf(it: Issue | MovedIssue): string { return (it as Issue).type || '' }
+function assigneeOf(it: Issue | MovedIssue): string { return (it as Issue).assignee || '-' }
 function dueOf(it: Issue | MovedIssue): string { return (it as Issue).duedate || '-' }
 function movedOf(it: Issue | MovedIssue): string {
   const m = it as MovedIssue
@@ -214,6 +215,7 @@ const focusColumns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'summary', t: '标题', w: 0 },
   { k: 'type', t: '类型', w: 90 },
+  { k: 'assignee', t: '经办人', w: 110 },
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'ops', t: '操作', w: 90 },
 ]
@@ -221,6 +223,7 @@ const groupColumns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'summary', t: '标题', w: 0 },
   { k: 'type', t: '类型', w: 90 },
+  { k: 'assignee', t: '经办人', w: 110 },
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'moved', t: '移动', w: 120 },
   { k: 'ops', t: '操作', w: 90 },
@@ -331,6 +334,7 @@ async function onEdited(updated: Issue | null) {
             <td :title="it.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
             <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
             <td :title="it.type" style="padding:8px 10px;white-space:nowrap">{{ it.type }}</td>
+            <td :title="it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.assignee || '-' }}</td>
             <td :title="it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
               <button @click="toggleFocus(it.key)" :title="focusSet.has(it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button>
@@ -358,6 +362,7 @@ async function onEdited(updated: Issue | null) {
             <td :title="keyOf(it)" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(keyOf(it), browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ keyOf(it) }}</a></td>
             <td :title="summaryOf(it)" style="padding:8px 10px">{{ summaryOf(it) }}</td>
             <td :title="typeOf(it)" style="padding:8px 10px;white-space:nowrap">{{ typeOf(it) }}</td>
+            <td :title="assigneeOf(it)" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ assigneeOf(it) }}</td>
             <td :title="dueOf(it)" style="padding:8px 10px;white-space:nowrap">{{ dueOf(it) }}</td>
             <td :title="movedOf(it) || ''" style="padding:8px 10px;white-space:nowrap"><span v-if="movedOf(it)" style="color:#b45309">{{ movedOf(it) }}</span></td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">

@@ -66,6 +66,59 @@ const projectGroups = computed(() => {
   return [...m.entries()].sort((a, b) => b[1].length - a[1].length)
 })
 
+// —— 树型展示：项目 → Epic → 任务 → 子任务 ——
+interface TreeRow { it: Issue; depth: number; expandable: boolean }
+const collapsed = ref<Set<string>>(new Set())
+function toggleNode(key: string) {
+  const next = new Set(collapsed.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  collapsed.value = next
+}
+
+const projectTrees = computed(() => {
+  const out: { project: string; label: string; count: number; rows: TreeRow[] }[] = []
+  for (const [project, items] of projectGroups.value) {
+    const byKey = new Map<string, Issue>()
+    for (const i of items) byKey.set(i.key, i)
+    // 挂接关系：子任务挂父任务；任务挂 Epic；父任务不在结果集时挂 Epic 或作为顶层
+    const childrenOf = new Map<string, Issue[]>()
+    const roots: Issue[] = []
+    for (const i of items) {
+      const pk = i.parentKey
+      if (pk && byKey.has(pk)) {
+        if (!childrenOf.has(pk)) childrenOf.set(pk, [])
+        childrenOf.get(pk)!.push(i)
+        continue
+      }
+      const ek = i.epicKey
+      if (ek && byKey.has(ek)) {
+        if (!childrenOf.has(ek)) childrenOf.set(ek, [])
+        childrenOf.get(ek)!.push(i)
+        continue
+      }
+      roots.push(i)
+    }
+    const sortIssues = (arr: Issue[]) => [...arr].sort((a, b) => {
+      const ca = childrenOf.get(a.key)?.length ?? 0
+      const cb = childrenOf.get(b.key)?.length ?? 0
+      if (ca !== cb) return cb - ca // 有子节点的（Epic/父任务）在前
+      return a.key.localeCompare(b.key)
+    })
+    const rows: TreeRow[] = []
+    const walk = (list: Issue[], depth: number) => {
+      for (const it of sortIssues(list)) {
+        const kids = childrenOf.get(it.key) || []
+        rows.push({ it, depth, expandable: kids.length > 0 })
+        if (kids.length && !collapsed.value.has(it.key)) walk(kids, depth + 1)
+      }
+    }
+    walk(roots, 0)
+    out.push({ project, label: projectLabel(project), count: items.length, rows })
+  }
+  return out
+})
+
 // 顶部 KPI：总数/已完成/未完结/逾期/完成率，逾期按展示日期（SDCDN 交付日，其他截止日）
 const today = new Date().toISOString().slice(0, 10)
 const kpi = computed(() => {
@@ -167,6 +220,7 @@ const columns = [
   { k: 'summary', t: '标题', w: 0 },
   { k: 'type', t: '类型', w: 90 },
   { k: 'status', t: '状态', w: 130 },
+  { k: 'assignee', t: '经办人', w: 110 },
   { k: 'epicKey', t: 'Epic', w: 110 },
   { k: 'duedate', t: '日期', w: 100 },
   { k: 'ops', t: '操作', w: 90 },
@@ -234,11 +288,11 @@ function onEdited(updated: Issue | null) {
       <span v-if="hasFilter" style="font-size:12px;color:#9ca3af;cursor:pointer" @click="clearFilters">清除</span>
     </div>
 
-    <div v-if="!projectGroups.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
+    <div v-if="!projectTrees.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
       {{ loading ? '加载中…' : '当前无匹配任务。' }}
     </div>
-    <div v-for="[project, items] in projectGroups" :key="project" style="margin-bottom:18px">
-      <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8">{{ projectLabel(project) }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ items.length }} 条</span></h3>
+    <div v-for="grp in projectTrees" :key="grp.project" style="margin-bottom:18px">
+      <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8">{{ grp.label }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ grp.count }} 条</span></h3>
       <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;table-layout:fixed">
         <colgroup>
           <col v-for="col in columns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
@@ -252,18 +306,23 @@ function onEdited(updated: Issue | null) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="it in items" :key="it.key" style="border-top:1px solid #f0f1f2;font-size:13px">
-            <td :title="it.key" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><a :href="apiClient.browseUrl(it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ it.key }}</a></td>
-            <td :title="it.summary" style="padding:8px 10px">{{ it.summary }}</td>
-            <td :title="it.type" style="padding:8px 10px;white-space:nowrap">{{ it.type }}</td>
-            <td :title="it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-              <span :style="{color: it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ it.status }}</span>
+          <tr v-for="row in grp.rows" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize: row.depth ? 12 : 13, background: row.depth ? '#fafbfc' : '#fff'}">
+            <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
+              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
+              <span v-else style="display:inline-block;width:14px"></span>
+              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ row.it.key }}</a>
             </td>
-            <td :title="it.epicKey || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ it.epicKey || '-' }}</td>
-            <td :title="dateOf(it) || '-'" style="padding:8px 10px;white-space:nowrap">{{ dateOf(it) || '-' }}</td>
+            <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400, color: row.it.type==='Epic' ? '#1a73e8' : '#1f2329'}">{{ row.it.summary }}</td>
+            <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
+            <td :title="row.it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+              <span :style="{color: row.it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ row.it.status }}</span>
+            </td>
+            <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
+            <td :title="row.it.epicKey || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.epicKey || '-' }}</td>
+            <td :title="dateOf(row.it) || '-'" style="padding:8px 10px;white-space:nowrap">{{ dateOf(row.it) || '-' }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
-              <button @click="toggleFocus(it.key)" :title="focusSet.has(it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(it.key) ? '★' : '☆' }}</button>
-              <button @click="editing = it" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="toggleFocus(row.it.key)" :title="focusSet.has(row.it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(row.it.key) ? '★' : '☆' }}</button>
+              <button @click="editing = row.it" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>
