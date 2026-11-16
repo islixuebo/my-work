@@ -30,6 +30,7 @@ type Handler struct {
 
 	aiCrypto *aiCrypto
 	aiAdmin  *aiAdminState
+	auth     *authState
 }
 
 func NewHandler(jc *jira.Client, st *store.Store) (*Handler, error) {
@@ -37,7 +38,9 @@ func NewHandler(jc *jira.Client, st *store.Store) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{jc: jc, st: st, aiCrypto: crypto, aiAdmin: &aiAdminState{tokens: map[string]time.Time{}}}, nil
+	h := &Handler{jc: jc, st: st, aiCrypto: crypto, aiAdmin: &aiAdminState{tokens: map[string]time.Time{}}, auth: &authState{tokens: map[string]string{}}}
+	h.SeedDefaultUser(context.Background())
+	return h, nil
 }
 
 // syncNow 增量同步任务到本地快照：首次全量，之后只拉 updated >= 上次同步-60s 的变更任务。
@@ -1399,6 +1402,11 @@ func (h *Handler) UnlinkIssueMeeting(c *gin.Context) {
 }
 
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
+	r.Use(h.AuthMiddleware())
+	r.POST("/api/auth/login", h.Login)
+	r.POST("/api/auth/logout", h.Logout)
+	r.GET("/api/auth/me", h.AuthMe)
+	r.POST("/api/auth/password", h.ChangePassword)
 	r.POST("/api/sync", h.Sync)
 	r.GET("/api/my-issues", h.ListMyIssues)
 	r.GET("/api/requirements", h.ListRequirements)

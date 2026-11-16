@@ -4,6 +4,32 @@ const BROWSE = 'https://idv-jira.tcl.com/browse'
 let syncInFlight: Promise<{ ok: boolean; updated: number; full: boolean }> | null = null
 let lastSyncAt = 0
 
+const AUTH_KEY = 'authToken'
+export const getToken = () => localStorage.getItem(AUTH_KEY) || ''
+export function setToken(t: string) {
+  if (t) localStorage.setItem(AUTH_KEY, t)
+  else localStorage.removeItem(AUTH_KEY)
+}
+export function onUnauthorized(fn: () => void) {
+  window.addEventListener('auth:unauthorized', fn)
+  return () => window.removeEventListener('auth:unauthorized', fn)
+}
+
+const authFetchRaw = (path: string, init?: RequestInit) => fetch(path, init)
+
+// 统一注入 token；401 时清理令牌并广播，由 App 跳登录页。
+async function authFetch(path: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers)
+  const t = getToken()
+  if (t && path.startsWith('/api/')) headers.set('Authorization', 'Bearer ' + t)
+  const r = await authFetchRaw(path, { ...init, headers })
+  if (r.status === 401 && path.startsWith('/api/') && path !== '/api/auth/login') {
+    setToken('')
+    window.dispatchEvent(new Event('auth:unauthorized'))
+  }
+  return r
+}
+
 // JIRA 原生搜索页地址（右上角「在 JIRA 查看」用），baseUrl 缺省取 BROWSE 的站点根
 export function jqlSearchUrl(jql: string, baseUrl?: string) {
   const base = (baseUrl || BROWSE.replace('/browse', '')).replace(/\/$/, '')
@@ -11,7 +37,7 @@ export function jqlSearchUrl(jql: string, baseUrl?: string) {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const r = await fetch(path)
+  const r = await authFetch(path)
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   return r.json() as Promise<T>
 }
@@ -20,7 +46,7 @@ async function send<T>(path: string, method: string, body?: any, token?: string)
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers['X-Unlock-Token'] = token
-  const r = await fetch(path, {
+  const r = await authFetch(path, {
     method, headers,
     body: body === undefined ? undefined : JSON.stringify(body)
   })
@@ -39,7 +65,7 @@ export const apiClient = {
       // 首次全量约需 1 分钟，放宽超时避免前端提前中断
       const timer = setTimeout(() => ctrl.abort(), 90000)
       try {
-        const r = await fetch('/api/sync', { method: 'POST', signal: ctrl.signal })
+        const r = await authFetch('/api/sync', { method: 'POST', signal: ctrl.signal })
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return await r.json() as { ok: boolean; updated: number; full: boolean }
       } finally {
@@ -58,7 +84,7 @@ export const apiClient = {
   getJiraPriorities: () => get<{ id: string; name: string }[]>('/api/jira/priorities'),
   getAssignableUsers: (key: string, q = '') => get<{ name: string; displayName: string }[]>(`/api/issues/${encodeURIComponent(key)}/assignees?q=${encodeURIComponent(q)}`),
   updateIssue: async (key: string, body: Partial<{ summary: string; priority: string; assignee: string; duedate: string; description: string; status: string }>) => {
-    const r = await fetch(`/api/issues/${encodeURIComponent(key)}`, {
+    const r = await authFetch(`/api/issues/${encodeURIComponent(key)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -70,7 +96,7 @@ export const apiClient = {
   getMyIssues: () => get<{ user: string; issues: Issue[]; projects: Record<string, string> }>('/api/my-issues'),
   getBaseline: (id: number) => get<any>(`/api/sprints/${id}/baseline`),
   createBaseline: async (id: number) => {
-    const r = await fetch(`/api/sprints/${id}/baseline`, { method: 'POST' })
+    const r = await authFetch(`/api/sprints/${id}/baseline`, { method: 'POST' })
     const data = await r.json()
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data
@@ -78,7 +104,7 @@ export const apiClient = {
   reconcile: (id: number) => get<ReconcileResult>(`/api/sprints/${id}/reconcile`),
   listFocus: () => get<string[]>('/api/focus'),
   setFocus: async (key: string, note = '') => {
-    const r = await fetch(`/api/focus/${key}`, {
+    const r = await authFetch(`/api/focus/${key}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ note })
@@ -86,12 +112,12 @@ export const apiClient = {
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
   },
   removeFocus: async (key: string) => {
-    const r = await fetch(`/api/focus/${key}`, { method: 'DELETE' })
+    const r = await authFetch(`/api/focus/${key}`, { method: 'DELETE' })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
   },
   getConfig: () => get<JiraConfig>('/api/config'),
   updateConfig: async (body: { baseUrl: string; pat?: string; browseBaseUrl?: string }) => {
-    const r = await fetch('/api/config', {
+    const r = await authFetch('/api/config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -101,7 +127,7 @@ export const apiClient = {
     return data as JiraConfig & { ok: boolean }
   },
   testConfig: async (body: { baseUrl: string; pat?: string }) => {
-    const r = await fetch('/api/config/test', {
+    const r = await authFetch('/api/config/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -114,7 +140,7 @@ export const apiClient = {
   getProjectList: () => get<{ projects: Record<string, string> }>('/api/projects'),
   getExcludedProjects: () => get<{ projects: string[] }>('/api/excluded-projects'),
   updateExcludedProjects: async (projects: string[]) => {
-    const r = await fetch('/api/excluded-projects', {
+    const r = await authFetch('/api/excluded-projects', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ projects })
@@ -124,7 +150,7 @@ export const apiClient = {
     return data as { ok: boolean; projects: string[] }
   },
   updateRelatedConfig: async (projects: RelatedProject[]) => {
-    const r = await fetch('/api/related/config', {
+    const r = await authFetch('/api/related/config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ projects })
@@ -135,7 +161,7 @@ export const apiClient = {
   },
   getAIConfig: () => get<AIConfig>('/api/ai/config'),
   updateAIConfig: async (body: { baseUrl?: string; apiKey?: string; model?: string }) => {
-    const r = await fetch('/api/ai/config', {
+    const r = await authFetch('/api/ai/config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -145,7 +171,7 @@ export const apiClient = {
     return data as AIConfig & { ok: boolean }
   },
   testAIConfig: async (body: { baseUrl?: string; apiKey?: string; model?: string }) => {
-    const r = await fetch('/api/ai/config/test', {
+    const r = await authFetch('/api/ai/config/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -153,7 +179,7 @@ export const apiClient = {
     return r.json() as Promise<TestAIResult>
   },
   listAIModels: async (body: { baseUrl?: string; apiKey?: string }) => {
-    const r = await fetch('/api/ai/models', {
+    const r = await authFetch('/api/ai/models', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -161,13 +187,13 @@ export const apiClient = {
     return r.json() as Promise<{ ok: boolean; models?: string[]; error?: string }>
   },
   generateReport: async (sprintId: number) => {
-    const r = await fetch(`/api/sprints/${sprintId}/report`, { method: 'POST' })
+    const r = await authFetch(`/api/sprints/${sprintId}/report`, { method: 'POST' })
     const data = await r.json()
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as ReportResult
   },
   aiEpicSummary: async (project: string, epicKey: string) => {
-    const r = await fetch('/api/ai/epic-summary', {
+    const r = await authFetch('/api/ai/epic-summary', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project, epicKey })
@@ -177,7 +203,7 @@ export const apiClient = {
     return data as { summary?: string; error?: string; message?: string }
   },
   aiRiskAnalysis: async (sprintId: number) => {
-    const r = await fetch(`/api/ai/risk-analysis/${sprintId}`, { method: 'POST' })
+    const r = await authFetch(`/api/ai/risk-analysis/${sprintId}`, { method: 'POST' })
     const data = await r.json()
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { analysis?: string; error?: string; message?: string }
@@ -186,7 +212,7 @@ export const apiClient = {
   listMeetings: () => get<Meeting[]>('/api/meetings'),
   getMeeting: (id: string) => get<Meeting>(`/api/meetings/${encodeURIComponent(id)}`),
   createMeeting: async (body: { title: string; metAt: string; attendees: string; notes: string }) => {
-    const r = await fetch('/api/meetings', {
+    const r = await authFetch('/api/meetings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -196,7 +222,7 @@ export const apiClient = {
     return data as Meeting
   },
   updateMeeting: async (id: string, body: { title: string; metAt: string; attendees: string; notes: string; minutes: string }) => {
-    const r = await fetch(`/api/meetings/${encodeURIComponent(id)}`, {
+    const r = await authFetch(`/api/meetings/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -206,11 +232,11 @@ export const apiClient = {
     return data as Meeting
   },
   deleteMeeting: async (id: string) => {
-    const r = await fetch(`/api/meetings/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    const r = await authFetch(`/api/meetings/${encodeURIComponent(id)}`, { method: 'DELETE' })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
   },
   generateMeetingMinutes: async (body: { title: string; metAt: string; attendees: string; notes: string }) => {
-    const r = await fetch('/api/meetings/generate-minutes', {
+    const r = await authFetch('/api/meetings/generate-minutes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -222,7 +248,7 @@ export const apiClient = {
 
   getIssueMeetings: (key: string) => get<Meeting[]>(`/api/issues/${encodeURIComponent(key)}/meetings`),
   linkIssueMeeting: async (key: string, meetingId: string) => {
-    const r = await fetch(`/api/issues/${encodeURIComponent(key)}/meetings`, {
+    const r = await authFetch(`/api/issues/${encodeURIComponent(key)}/meetings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ meetingId })
@@ -231,7 +257,7 @@ export const apiClient = {
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
   },
   unlinkIssueMeeting: async (key: string, meetingId: string) => {
-    const r = await fetch(`/api/issues/${encodeURIComponent(key)}/meetings/${encodeURIComponent(meetingId)}`, { method: 'DELETE' })
+    const r = await authFetch(`/api/issues/${encodeURIComponent(key)}/meetings/${encodeURIComponent(meetingId)}`, { method: 'DELETE' })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
   },
 
@@ -261,5 +287,12 @@ export const apiClient = {
     send<User>('/api/users', 'POST', body),
   updateUser: (id: string, body: { username: string; displayName: string; source: string; domain: string; email: string; dept: string; role: string; enabled: boolean; note: string; password: string }) =>
     send<User>(`/api/users/${encodeURIComponent(id)}`, 'PUT', body),
-  deleteUser: (id: string) => send<{ ok: boolean }>(`/api/users/${encodeURIComponent(id)}`, 'DELETE')
+  deleteUser: (id: string) => send<{ ok: boolean }>(`/api/users/${encodeURIComponent(id)}`, 'DELETE'),
+
+  login: (username: string, password: string) =>
+    send<{ token: string; expiresAt: string; user: User }>('/api/auth/login', 'POST', { username, password }),
+  logout: () => send<{ ok: boolean }>('/api/auth/logout', 'POST'),
+  authMe: () => get<User>('/api/auth/me'),
+  changePassword: (oldPassword: string, newPassword: string) =>
+    send<{ ok: boolean }>('/api/auth/password', 'POST', { oldPassword, newPassword })
 }

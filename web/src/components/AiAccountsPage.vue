@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { apiClient } from '../api/client'
 import type { AIAccount, AIPerson, AIOverview, AIUnlockResult } from '../types'
 
@@ -19,12 +19,23 @@ const expiry = ref(Number(localStorage.getItem('aiUnlockExpiry') || 0))
 const unlocked = computed(() => !!token.value && expiry.value > Date.now())
 const remainMin = computed(() => unlocked.value ? Math.max(1, Math.ceil((expiry.value - Date.now()) / 60000)) : 0)
 
-const accountDlg = ref({ open: false, id: '', account: '', tool: 'Cursor Pro', owner: '', quotaExhausted: false, note: '', password: '', sep: 0, oct: 0, est: 0 })
+const accountDlg = ref({ open: false, id: '', account: '', tool: 'Cursor Pro', owner: '', quotaExhausted: false, note: '', password: '', usageValue: 0 })
 const personDlg = ref({ open: false, id: '', name: '', dept: '' })
 const linkDlg = ref({ open: false, mode: 'account' as 'account' | 'person', id: '', name: '', query: '', selected: [] as string[], original: [] as string[] })
 const adminDlg = ref({ open: false, mode: 'unlock' as 'set' | 'unlock', password: '' })
 const pwdDlg = ref({ open: false, name: '', password: '' })
-const personUsage = ref({ sep: 0, oct: 0, est: 0 })
+const personUsage = ref(0)
+const selectedMonth = ref(new Date().toLocaleDateString('sv-SE').slice(0, 7))
+const monthOptions = computed(() => {
+  const months = new Set(data.value.usages.map(u => u.month))
+  months.add(selectedMonth.value)
+  return Array.from(months).sort((a, b) => {
+    if (a === 'estimate') return 1
+    if (b === 'estimate') return -1
+    return b.localeCompare(a)
+  })
+})
+const monthLabel = computed(() => selectedMonth.value === 'estimate' ? '预计每月' : selectedMonth.value.slice(5) + '月')
 
 const input: Record<string, string | number> = {
   width: '100%', boxSizing: 'border-box', padding: '6px 10px', border: '1px solid #D1D1D1',
@@ -78,7 +89,7 @@ const selectedPerson = computed(() => data.value.people.find(p => p.id === selec
 const aiKpi = computed(() => {
   const exhausted = data.value.accounts.filter(a => a.quotaExhausted).length
   const usage = data.value.usages
-    .filter(u => u.scope === 'account' && u.month === '2026-10')
+    .filter(u => u.scope === 'account' && u.month === selectedMonth.value)
     .reduce((sum, u) => sum + u.value, 0)
   return { accounts: data.value.accounts.length, exhausted, people: data.value.people.length, usage: usage.toFixed(1) }
 })
@@ -141,9 +152,13 @@ onMounted(load)
 
 function selectPerson(p: AIPerson) {
   selectedPersonId.value = p.id
-  personUsage.value = { sep: usage('person', p.name, '2026-09'), oct: usage('person', p.name, '2026-10'), est: usage('person', p.name, 'estimate') }
+  personUsage.value = usage('person', p.name, selectedMonth.value)
   setMsg('')
 }
+watch(selectedMonth, () => {
+  const p = selectedPerson.value
+  if (p) personUsage.value = usage('person', p.name, selectedMonth.value)
+})
 
 function saveUnlockResult(r: AIUnlockResult, message: string) {
   token.value = r.token
@@ -182,7 +197,7 @@ function openAccount(a?: AIAccount) {
   accountDlg.value = {
     open: true, id: a?.id || '', account: name, tool: a?.tool || 'Cursor Pro', owner: a?.owner || '',
     quotaExhausted: !!a?.quotaExhausted, note: a?.note || '', password: '',
-    sep: usage('account', name, '2026-09'), oct: usage('account', name, '2026-10'), est: usage('account', name, 'estimate')
+    usageValue: usage('account', name, selectedMonth.value)
   }
   setMsg('')
 }
@@ -191,9 +206,7 @@ async function saveAccount() {
   if (!d.account.trim()) { setMsg('请填写账号', 'err'); return }
   try {
     const r = await apiClient.aiSaveAccount(d.id, { account: d.account.trim(), tool: d.tool, owner: d.owner, quotaExhausted: d.quotaExhausted, password: d.password, note: d.note })
-    for (const [month, value] of [['2026-09', d.sep], ['2026-10', d.oct], ['estimate', d.est]] as const) {
-      await apiClient.aiSaveUsage('account', r.account, month, Number(value) || 0)
-    }
+    await apiClient.aiSaveUsage('account', r.account, selectedMonth.value, Number(d.usageValue) || 0)
     d.open = false
     setMsg(d.id ? '账号已保存' : '账号已新增')
     await load()
@@ -255,9 +268,7 @@ async function savePersonUsage() {
   const p = selectedPerson.value
   if (!p) return
   try {
-    for (const [month, value] of [['2026-09', personUsage.value.sep], ['2026-10', personUsage.value.oct], ['estimate', personUsage.value.est]] as const) {
-      await apiClient.aiSaveUsage('person', p.name, month, Number(value) || 0)
-    }
+    await apiClient.aiSaveUsage('person', p.name, selectedMonth.value, Number(personUsage.value) || 0)
     setMsg('用量已保存')
     await load()
   } catch (e: any) { setMsg('保存失败：' + e.message, 'err') }
@@ -307,7 +318,7 @@ async function saveLinks() {
         { label:'账号总数', val:aiKpi.accounts, red:false },
         { label:'额度已用完', val:aiKpi.exhausted, red:aiKpi.exhausted>0 },
         { label:'使用人数', val:aiKpi.people, red:false },
-        { label:'十月用量(亿)', val:aiKpi.usage, red:false }
+        { label:monthLabel+'用量(亿)', val:aiKpi.usage, red:false }
       ]" :key="k"
         :style="{background:v.red?'#FDF3F4':'#FFFFFF',border:'1px solid '+(v.red?'#F1B9B9':'#E0E0E0'),borderRadius:8,padding:'14px 16px'}">
         <div style="font-size:11px;color:#616161">{{ v.label }}</div>
@@ -322,6 +333,9 @@ async function saveLinks() {
         </p>
       </div>
       <button :style="btn(false,false,true)" style="align-self:center" @click="load">{{ loading ? '同步中…' : '刷新' }}</button>
+      <select v-model="selectedMonth" :style="{...input,width:120,alignSelf:'center'}" title="切换查看月份">
+        <option v-for="m in monthOptions" :key="m" :value="m">{{ m === 'estimate' ? '预计每月' : m }}</option>
+      </select>
       <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
         <span v-if="unlocked" style="font-size:12px;color:#0E700E">已解锁 · 剩余 {{ remainMin }} 分钟</span>
         <span v-else-if="adminConfigured" style="font-size:12px;color:#BC4B00">未解锁</span>
@@ -350,18 +364,17 @@ async function saveLinks() {
         <span v-if="loading" style="color:#616161;font-size:12px">加载中…</span>
       </div>
       <div :style="{...card,overflow:'hidden'}">
-        <table style="width:100%;border-collapse:collapse;min-width:1120px">
+        <table style="width:100%;border-collapse:collapse;min-width:960px">
           <thead><tr>
             <th :style="thStyle">账号</th><th :style="thStyle">工具 / 套餐</th><th :style="thStyle">负责人</th>
-            <th :style="thStyle">额度状态</th>
-            <th :style="thStyle">使用者</th><th :style="{...thStyle,textAlign:'right'}">九月(亿)</th>
-            <th :style="{...thStyle,textAlign:'right'}">十月(亿)</th><th :style="{...thStyle,textAlign:'right'}">预计每月</th>
+            <th :style="thStyle">额度状态</th><th :style="thStyle">使用者</th>
+            <th :style="{...thStyle,textAlign:'right'}">{{ monthLabel }}用量(亿)</th>
             <th :style="thStyle">密码</th><th :style="thStyle">操作</th>
           </tr></thead>
           <tbody>
             <template v-for="g in accountGroups" :key="g.dept">
               <tr>
-                <td colspan="10" :style="{...tdStyle,background:'#F5F5F5',color:'#0F6CBD',fontWeight:600,cursor:'pointer'}" @click="toggleAccountGroup(g.dept)">
+                <td colspan="8" :style="{...tdStyle,background:'#F5F5F5',color:'#0F6CBD',fontWeight:600,cursor:'pointer'}" @click="toggleAccountGroup(g.dept)">
                   {{ g.dept }} <span style="color:#BDBDBD;font-weight:400;margin-left:6px">{{ accountGroupsOpen.has(g.dept) ? '▾' : '▸' }}</span>
                   <span style="color:#BDBDBD;font-weight:400;margin-left:10px">{{ g.items.length }} 个账号</span>
                 </td>
@@ -376,9 +389,7 @@ async function saveLinks() {
                 <td :style="tdStyle">
                   <button :style="btn(false,false,true)" @click="openLinks('account', a)">{{ peopleOf(a.account).length }} 人</button>
                 </td>
-                <td :style="{...tdStyle,textAlign:'right'}">{{ usage('account', a.account, '2026-09') }}</td>
-                <td :style="{...tdStyle,textAlign:'right'}">{{ usage('account', a.account, '2026-10') }}</td>
-                <td :style="{...tdStyle,textAlign:'right'}">{{ usage('account', a.account, 'estimate') }}</td>
+                <td :style="{...tdStyle,textAlign:'right'}">{{ usage('account', a.account, selectedMonth) }}</td>
                 <td :style="tdStyle">
                   <button :style="btn(false,false,true)" :disabled="!a.passwordSet" @click="showPassword(a)">{{ a.passwordSet ? '查看' : '未设置' }}</button>
                 </td>
@@ -437,9 +448,7 @@ async function saveLinks() {
         </div>
         <h4 style="font-size:13px;font-weight:600;color:#242424;margin:0 0 8px">Token 用量（亿 token）</h4>
         <div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
-          <label :style="{...fieldLabel,width:130}">九月<input v-model.number="personUsage.sep" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
-          <label :style="{...fieldLabel,width:130}">十月<input v-model.number="personUsage.oct" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
-          <label :style="{...fieldLabel,width:130}">预计每月<input v-model.number="personUsage.est" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
+          <label :style="{...fieldLabel,width:130}">{{ monthLabel }}用量<input v-model.number="personUsage" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
           <button :style="btn(true)" @click="savePersonUsage">保存用量</button>
         </div>
       </div>
@@ -462,9 +471,7 @@ async function saveLinks() {
             </div>
             <label :style="fieldLabel">密码（留空表示不修改）<input v-model="accountDlg.password" type="password" :style="{...input,marginTop:6}" /></label>
             <label :style="fieldLabel">备注<input v-model="accountDlg.note" :style="{...input,marginTop:6}" placeholder="可选" /></label>
-            <label :style="fieldLabel">九月用量（亿）<input v-model.number="accountDlg.sep" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
-            <label :style="fieldLabel">十月用量（亿）<input v-model.number="accountDlg.oct" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
-            <label :style="fieldLabel">预计每月（亿）<input v-model.number="accountDlg.est" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
+            <label :style="fieldLabel">{{ monthLabel }}用量（亿）<input v-model.number="accountDlg.usageValue" type="number" step="0.01" :style="{...input,marginTop:6}" /></label>
           </div>
         </div>
         <div :style="dlgFoot">
