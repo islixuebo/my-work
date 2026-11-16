@@ -186,6 +186,11 @@ const releaseBusy = ref(false)
 const releaseMsg = ref('')
 const releaseRecords = ref<Release[]>([])
 const completedIssues = computed(() => issues.value.filter(i => i.statusCategory === 'done'))
+const unversionedIssues = computed(() => completedIssues.value.filter(i => !i.version))
+function todayStr() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 async function loadReleaseRecords() {
   try {
@@ -195,7 +200,8 @@ async function loadReleaseRecords() {
 
 function openRelease() {
   releaseMsg.value = ''
-  releaseSelected.value = completedIssues.value.map(i => i.key)
+  releaseVersion.value = todayStr()
+  releaseSelected.value = unversionedIssues.value.map(i => i.key)
   releaseOpen.value = true
   loadReleaseRecords()
 }
@@ -353,7 +359,7 @@ const columns = [
             <input v-model="releaseVersion" placeholder="如：25H2 / WK2548" style="flex:1" />
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-            <span style="font-size:12px;color:#616161">已完成需求（默认全部选中，共 {{ completedIssues.length }} 条）</span>
+            <span style="font-size:12px;color:#616161">已完成需求（默认勾选无版本号项 {{ unversionedIssues.length }} 条 / 共 {{ completedIssues.length }} 条）</span>
             <span>
               <button @click="releaseSelected = completedIssues.map(i => i.key)" style="border:none;background:none;color:#0F6CBD;cursor:pointer;font-size:12px">全选</button>
               <button @click="releaseSelected = []" style="border:none;background:none;color:#616161;cursor:pointer;font-size:12px;margin-left:8px">取消全选</button>

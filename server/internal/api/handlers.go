@@ -578,13 +578,64 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 // hookAIUsage 给客户端挂上用量回调：每次成功调用写入调用日志（时间/功能/模型/token/估算费用）。
 func (h *Handler) hookAIUsage(cli *ai.Client, cfg *store.AIConfig, feature string) {
 	cli.SetUsageHook(func(u ai.Usage) {
+		cost := ai.EstimateCost(cfg.Model, u)
+		if p, err := h.st.GetAIPricing(context.Background()); err == nil && p != nil && len(p.Prices) > 0 {
+			custom := make(map[string]ai.Price, len(p.Prices))
+			for k, v := range p.Prices {
+				custom[strings.ToLower(strings.TrimSpace(k))] = ai.Price{Input: v.Input, CachedInput: v.CachedInput, Output: v.Output}
+			}
+			cost = ai.EstimateCostWithPrices(cfg.Model, u, custom)
+		}
 		_ = h.st.SaveAILog(context.Background(), store.AILog{
 			Time: time.Now(), Feature: feature, Model: cfg.Model,
 			PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens,
 			CachedTokens: u.CachedTokens, TotalTokens: u.TotalTokens,
-			Cost: ai.EstimateCost(cfg.Model, u),
+			Cost: cost,
 		})
 	})
+}
+
+// AIPricingGet 返回可维护价表；未配置时返回内置默认价供前端展示。
+func (h *Handler) AIPricingGet(c *gin.Context) {
+	p, err := h.st.GetAIPricing(context.Background())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	prices := map[string]store.AIPricingPrice{}
+	if p != nil {
+		prices = p.Prices
+	} else {
+		for k, v := range ai.ModelPrices {
+			prices[k] = store.AIPricingPrice{Input: v.Input, CachedInput: v.CachedInput, Output: v.Output}
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"prices": prices, "default": store.AIPricingPrice{Input: ai.DefaultPrice.Input, CachedInput: ai.DefaultPrice.CachedInput, Output: ai.DefaultPrice.Output}, "configured": p != nil})
+}
+
+// AIPricingSave 保存价表（整表覆盖）。
+func (h *Handler) AIPricingSave(c *gin.Context) {
+	var req struct {
+		Prices map[string]store.AIPricingPrice `json:"prices" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	clean := make(map[string]store.AIPricingPrice, len(req.Prices))
+	for k, v := range req.Prices {
+		k = strings.ToLower(strings.TrimSpace(k))
+		if k == "" || v.Input < 0 || v.CachedInput < 0 || v.Output < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "模型名或价格不合法"})
+			return
+		}
+		clean[k] = v
+	}
+	if err := h.st.SaveAIPricing(context.Background(), &store.AIPricing{Prices: clean}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 // aiClientOrRespond 读取 AI 配置并构造客户端；未配置时写响应并返回 nil。
@@ -1442,6 +1493,11 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/ai/models", h.ListAIModels)
 	r.GET("/api/ai/balance", h.AIBalance)
 	r.GET("/api/ai/logs", h.AILogs)
+	r.GET("/api/ai/pricing", h.AIPricingGet)
+	r.PUT("/api/ai/pricing", h.AIPricingSave)
+	r.GET("/api/ai/outputs", h.ListAIOutputs)
+	r.POST("/api/ai/outputs", h.SaveAIOutput)
+	r.DELETE("/api/ai/outputs/:id", h.DeleteAIOutput)
 	r.POST("/api/releases", h.PublishRelease)
 	r.GET("/api/releases", h.ListReleaseRecords)
 	r.POST("/api/sprints/:id/report", h.GenerateReport)

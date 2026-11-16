@@ -237,6 +237,23 @@ export interface AIUnlockResult {
   expiresAt: string
 }
 
+export interface AIPrice {
+  input: number
+  cachedInput: number
+  output: number
+}
+
+export interface AIOutput {
+  id: string
+  feature: string
+  title: string
+  content: string
+  model: string
+  refType: string
+  refId: string
+  createdAt: string
+}
+
 export interface User {
   id: string
   username: string

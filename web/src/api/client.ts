@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo, Release, User } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo, Release, User, AIPrice, AIOutput } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 let syncInFlight: Promise<{ ok: boolean; updated: number; full: boolean }> | null = null
@@ -30,6 +30,21 @@ async function authFetch(path: string, init?: RequestInit): Promise<Response> {
   return r
 }
 
+// 非 JSON 响应（如旧服务的 404 文本、网关 HTML）给出可读错误，避免 JSON.parse 报 position N。
+async function parseJSON<T>(r: Response): Promise<T> {
+  const text = await r.text()
+  const type = r.headers.get('content-type') || ''
+  if (!type.includes('json')) {
+    const preview = text.trim().slice(0, 120) || '(空响应)'
+    throw new Error(`服务返回非 JSON（HTTP ${r.status}）：${preview}`)
+  }
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new Error(`服务返回无效 JSON（HTTP ${r.status}）：${text.trim().slice(0, 120)}`)
+  }
+}
+
 // JIRA 原生搜索页地址（右上角「在 JIRA 查看」用），baseUrl 缺省取 BROWSE 的站点根
 export function jqlSearchUrl(jql: string, baseUrl?: string) {
   const base = (baseUrl || BROWSE.replace('/browse', '')).replace(/\/$/, '')
@@ -39,7 +54,7 @@ export function jqlSearchUrl(jql: string, baseUrl?: string) {
 async function get<T>(path: string): Promise<T> {
   const r = await authFetch(path)
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
-  return r.json() as Promise<T>
+  return parseJSON<T>(r)
 }
 
 async function send<T>(path: string, method: string, body?: any, token?: string): Promise<T> {
@@ -50,7 +65,7 @@ async function send<T>(path: string, method: string, body?: any, token?: string)
     method, headers,
     body: body === undefined ? undefined : JSON.stringify(body)
   })
-  const data = await r.json()
+  const data = await parseJSON<any>(r)
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
   return data as T
 }
@@ -67,7 +82,7 @@ export const apiClient = {
       try {
         const r = await authFetch('/api/sync', { method: 'POST', signal: ctrl.signal })
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
-        return await r.json() as { ok: boolean; updated: number; full: boolean }
+        return await parseJSON<{ ok: boolean; updated: number; full: boolean }>(r)
       } finally {
         clearTimeout(timer)
         lastSyncAt = Date.now()
@@ -89,7 +104,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { ok: boolean; issue: Issue | null; message?: string }
   },
@@ -97,7 +112,7 @@ export const apiClient = {
   getBaseline: (id: number) => get<any>(`/api/sprints/${id}/baseline`),
   createBaseline: async (id: number) => {
     const r = await authFetch(`/api/sprints/${id}/baseline`, { method: 'POST' })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data
   },
@@ -122,7 +137,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as JiraConfig & { ok: boolean }
   },
@@ -132,7 +147,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    return r.json() as Promise<TestResult>
+    return parseJSON<TestResult>(r)
   },
   browseUrl: (key: string, browse?: string) => `${browse || BROWSE}/${key}`,
 
@@ -145,7 +160,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ projects })
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { ok: boolean; projects: string[] }
   },
@@ -155,7 +170,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ projects })
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { ok: boolean; projects: RelatedProject[] }
   },
@@ -166,7 +181,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as AIConfig & { ok: boolean }
   },
@@ -176,7 +191,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    return r.json() as Promise<TestAIResult>
+    return parseJSON<TestAIResult>(r)
   },
   listAIModels: async (body: { baseUrl?: string; apiKey?: string }) => {
     const r = await authFetch('/api/ai/models', {
@@ -184,11 +199,11 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    return r.json() as Promise<{ ok: boolean; models?: string[]; error?: string }>
+    return parseJSON<{ ok: boolean; models?: string[]; error?: string }>(r)
   },
   generateReport: async (sprintId: number) => {
     const r = await authFetch(`/api/sprints/${sprintId}/report`, { method: 'POST' })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as ReportResult
   },
@@ -198,13 +213,13 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project, epicKey })
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { summary?: string; error?: string; message?: string }
   },
   aiRiskAnalysis: async (sprintId: number) => {
     const r = await authFetch(`/api/ai/risk-analysis/${sprintId}`, { method: 'POST' })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { analysis?: string; error?: string; message?: string }
   },
@@ -217,7 +232,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as Meeting
   },
@@ -227,7 +242,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as Meeting
   },
@@ -241,7 +256,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { minutes?: string; error?: string; message?: string }
   },
@@ -253,7 +268,7 @@ export const apiClient = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ meetingId })
     })
-    const data = await r.json()
+    const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
   },
   unlinkIssueMeeting: async (key: string, meetingId: string) => {
@@ -294,5 +309,20 @@ export const apiClient = {
   logout: () => send<{ ok: boolean }>('/api/auth/logout', 'POST'),
   authMe: () => get<User>('/api/auth/me'),
   changePassword: (oldPassword: string, newPassword: string) =>
-    send<{ ok: boolean }>('/api/auth/password', 'POST', { oldPassword, newPassword })
+    send<{ ok: boolean }>('/api/auth/password', 'POST', { oldPassword, newPassword }),
+
+  getAIPricing: () => get<{ prices: Record<string, AIPrice>; default: AIPrice; configured: boolean }>('/api/ai/pricing'),
+  saveAIPricing: (prices: Record<string, AIPrice>) => send<{ ok: boolean }>('/api/ai/pricing', 'PUT', { prices }),
+  listAIOutputs: (params: { feature?: string; refType?: string; refId?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams()
+    if (params.feature) q.set('feature', params.feature)
+    if (params.refType) q.set('refType', params.refType)
+    if (params.refId) q.set('refId', params.refId)
+    if (params.limit) q.set('limit', String(params.limit))
+    const s = q.toString()
+    return get<{ outputs: AIOutput[] }>('/api/ai/outputs' + (s ? '?' + s : ''))
+  },
+  saveAIOutput: (body: { feature: string; title: string; content: string; model?: string; refType?: string; refId?: string }) =>
+    send<AIOutput>('/api/ai/outputs', 'POST', body),
+  deleteAIOutput: (id: string) => send<{ ok: boolean }>(`/api/ai/outputs/${encodeURIComponent(id)}`, 'DELETE')
 }

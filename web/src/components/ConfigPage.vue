@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, inject, onMounted, computed } from 'vue'
 import { apiClient } from '../api/client'
-import type { JiraConfig, RelatedProject, AIBalanceInfo, AICallLog } from '../types'
+import type { JiraConfig, RelatedProject, AIBalanceInfo, AICallLog, AIPrice, AIOutput } from '../types'
 import MultiSelect from './MultiSelect.vue'
 
 const props = defineProps<{ config: JiraConfig | null }>()
@@ -74,6 +74,43 @@ async function loadCallLogs() {
     logsLoading.value = false
   }
 }
+
+// 可维护模型单价（元/百万 token）
+const pricing = ref<Record<string, AIPrice>>({})
+const pricingDefault = ref<AIPrice>({ input: 2, cachedInput: 0.5, output: 8 })
+const pricingMsg = ref('')
+async function loadPricing() {
+  try {
+    const r = await apiClient.getAIPricing()
+    pricing.value = { ...r.prices }
+    pricingDefault.value = r.default
+  } catch { /* ignore */ }
+}
+async function savePricing() {
+  pricingMsg.value = ''
+  try {
+    await apiClient.saveAIPricing(pricing.value)
+    pricingMsg.value = '已保存'
+  } catch (e: any) { pricingMsg.value = '保存失败：' + e.message }
+}
+function addPricingRow() {
+  const key = `新模型${Object.keys(pricing.value).length + 1}`
+  pricing.value = { ...pricing.value, [key]: { ...pricingDefault.value } }
+}
+function removePricingRow(key: string) {
+  const next = { ...pricing.value }
+  delete next[key]
+  pricing.value = next
+}
+
+// AI 生成历史
+const aiOutputs = ref<AIOutput[]>([])
+async function loadAIOutputs() {
+  try { aiOutputs.value = (await apiClient.listAIOutputs({ limit: 30 })).outputs } catch { /* ignore */ }
+}
+async function deleteAIOutput(id: string) {
+  try { await apiClient.deleteAIOutput(id); await loadAIOutputs() } catch { /* ignore */ }
+}
 function fmtTime(s: string) {
   const d = new Date(s)
   return isNaN(d.getTime()) ? s : d.toLocaleString('zh-CN', { hour12: false })
@@ -82,6 +119,8 @@ function fmtTime(s: string) {
 onMounted(async () => {
   loadBalance()
   loadCallLogs()
+  loadPricing()
+  loadAIOutputs()
   try {
     const cfg = await apiClient.getAIConfig()
     aiForm.value.baseUrl = cfg.baseUrl
@@ -462,7 +501,70 @@ function msgStyle(type: 'ok' | 'err') {
               </tbody>
             </table>
           </div>
-          <p style="font-size:11px;color:#BDBDBD;margin:6px 0 0">费用按内置模型单价估算（元/百万 token），仅供参考。</p>
+          <p style="font-size:11px;color:#BDBDBD;margin:6px 0 0">费用按下方「模型单价」估算（元/百万 token），未配置的模型使用默认价，仅供参考。</p>
+        </div>
+
+        <div style="margin-top:20px;border-top:1px solid #E0E0E0;padding-top:16px">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <h4 style="margin:0;font-size:14px">模型单价（元 / 百万 token）</h4>
+            <button @click="addPricingRow" style="padding:3px 10px;border:1px solid #D1D1D1;background:#FFFFFF;border-radius:4px;cursor:pointer">添加模型</button>
+            <button @click="savePricing" style="padding:3px 10px;border:none;background:#0F6CBD;color:#FFFFFF;border-radius:4px;cursor:pointer">保存单价</button>
+            <span v-if="pricingMsg" style="font-size:11px;color:#616161">{{ pricingMsg }}</span>
+          </div>
+          <div style="overflow-x:auto;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px">
+            <table style="width:100%;border-collapse:collapse">
+              <thead style="background:#FAFAFA;color:#616161;font-size:12px">
+                <tr>
+                  <th style="text-align:left;padding:6px 12px">模型</th>
+                  <th style="text-align:left;padding:6px 12px">输入</th>
+                  <th style="text-align:left;padding:6px 12px">缓存输入</th>
+                  <th style="text-align:left;padding:6px 12px">输出</th>
+                  <th style="text-align:left;padding:6px 12px"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(p, model) in pricing" :key="model" style="border-top:1px solid #F0F0F0">
+                  <td style="padding:6px 12px"><input :value="model" @change="(e:any)=>{ const k=(e.target as HTMLInputElement).value; const next={...pricing}; const v=next[model]; delete next[model]; next[k]=v; pricing=next }" style="width:160px;padding:4px 6px;border:1px solid #D1D1D1;border-radius:4px;font-size:12px" /></td>
+                  <td style="padding:6px 12px"><input v-model.number="p.input" type="number" step="0.01" min="0" style="width:80px;padding:4px 6px;border:1px solid #D1D1D1;border-radius:4px;font-size:12px" /></td>
+                  <td style="padding:6px 12px"><input v-model.number="p.cachedInput" type="number" step="0.01" min="0" style="width:80px;padding:4px 6px;border:1px solid #D1D1D1;border-radius:4px;font-size:12px" /></td>
+                  <td style="padding:6px 12px"><input v-model.number="p.output" type="number" step="0.01" min="0" style="width:80px;padding:4px 6px;border:1px solid #D1D1D1;border-radius:4px;font-size:12px" /></td>
+                  <td style="padding:6px 12px"><button @click="removePricingRow(model)" style="border:none;background:none;color:#C50F1F;cursor:pointer;font-size:12px">删除</button></td>
+                </tr>
+                <tr v-if="!Object.keys(pricing).length"><td colspan="5" style="padding:14px;text-align:center;color:#BDBDBD">暂无单价配置，使用内置价表</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="margin-top:20px;border-top:1px solid #E0E0E0;padding-top:16px">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <h4 style="margin:0;font-size:14px">AI 生成历史</h4>
+            <button @click="loadAIOutputs" style="padding:3px 10px;border:1px solid #D1D1D1;background:#FFFFFF;border-radius:4px;cursor:pointer">刷新</button>
+            <span style="font-size:11px;color:#BDBDBD">最近 30 条</span>
+          </div>
+          <div style="overflow-x:auto;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px">
+            <table style="width:100%;border-collapse:collapse">
+              <thead style="background:#FAFAFA;color:#616161;font-size:12px">
+                <tr>
+                  <th style="text-align:left;padding:6px 12px">时间</th>
+                  <th style="text-align:left;padding:6px 12px">功能</th>
+                  <th style="text-align:left;padding:6px 12px">标题</th>
+                  <th style="text-align:left;padding:6px 12px">预览</th>
+                  <th style="text-align:left;padding:6px 12px"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="o in aiOutputs" :key="o.id" style="border-top:1px solid #F0F0F0">
+                  <td style="padding:8px 12px;white-space:nowrap">{{ fmtTime(o.createdAt) }}</td>
+                  <td style="padding:8px 12px;white-space:nowrap">{{ o.feature }}</td>
+                  <td style="padding:8px 12px;white-space:nowrap">{{ o.title || '-' }}</td>
+                  <td style="padding:8px 12px;max-width:400px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="o.content">{{ o.content.slice(0, 80) }}</td>
+                  <td style="padding:8px 12px"><button @click="deleteAIOutput(o.id)" style="border:none;background:none;color:#C50F1F;cursor:pointer;font-size:12px">删除</button></td>
+                </tr>
+                <tr v-if="!aiOutputs.length"><td colspan="5" style="padding:14px;text-align:center;color:#BDBDBD">暂无生成历史</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 

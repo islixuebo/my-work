@@ -121,6 +121,28 @@ async function genReport() {
   }
 }
 
+async function saveReport() {
+  if (!report.value) return
+  try {
+    await apiClient.saveAIOutput({
+      feature: '周报', title: currentSprint.value?.name || `Sprint ${selectedId.value}`,
+      content: report.value, model: reportModel.value, refType: 'sprint', refId: String(selectedId.value)
+    })
+    reportMsg.value = '已保存到 AI 生成历史'
+  } catch (e: any) { reportMsg.value = '保存失败：' + e.message }
+}
+
+async function saveRisk() {
+  if (!risk.value) return
+  try {
+    await apiClient.saveAIOutput({
+      feature: '风险分析', title: currentSprint.value?.name || `Sprint ${selectedId.value}`,
+      content: risk.value, model: reportModel.value, refType: 'sprint', refId: String(selectedId.value)
+    })
+    riskMsg.value = '已保存到 AI 生成历史'
+  } catch (e: any) { riskMsg.value = '保存失败：' + e.message }
+}
+
 async function copyReport() {
   try {
     await navigator.clipboard.writeText(report.value)
@@ -315,6 +337,7 @@ async function onEdited(updated: Issue | null) {
       <div style="display:flex;align-items:center;gap:12px">
         <h3 style="font-size:14px;color:#0F6CBD;margin:0">AI 周报<span v-if="reportModel" style="font-size:11px;color:#BDBDBD;font-weight:400;margin-left:8px">{{ reportModel }}</span></h3>
         <button v-if="report" @click="copyReport" style="padding:3px 10px;border:1px solid #6264A7;background:#FFFFFF;color:#6264A7;border-radius:4px;cursor:pointer;font-size:13px">复制</button>
+        <button v-if="report" @click="saveReport" style="padding:3px 10px;border:none;background:#0F6CBD;color:#FFFFFF;border-radius:4px;cursor:pointer;font-size:12px">保存历史</button>
       </div>
       <pre v-if="report" style="white-space:pre-wrap;word-break:break-word;background:#FFFFFF;border:1px solid #B6B3DC;border-radius:8px;padding:16px;font-size:12px;line-height:1.7;margin:10px 0 0">{{ report }}</pre>
       <p v-if="reportBusy" style="color:#6264A7;font-size:12px">DeepSeek 正在生成周报，请稍候…</p>
@@ -323,7 +346,10 @@ async function onEdited(updated: Issue | null) {
     </section>
 
     <section v-if="risk || riskMsg || riskBusy" style="margin-bottom:22px">
-      <h3 style="font-size:14px;color:#0F6CBD;margin:0">AI 风险分析</h3>
+      <div style="display:flex;align-items:center;gap:10px">
+        <h3 style="font-size:14px;color:#0F6CBD;margin:0">AI 风险分析</h3>
+        <button v-if="risk" @click="saveRisk" style="padding:3px 10px;border:none;background:#0F6CBD;color:#FFFFFF;border-radius:4px;cursor:pointer;font-size:12px">保存历史</button>
+      </div>
       <pre v-if="risk" style="white-space:pre-wrap;word-break:break-word;background:#FFFFFF;border:1px solid #B6B3DC;border-radius:8px;padding:16px;font-size:12px;line-height:1.7;margin:10px 0 0">{{ risk }}</pre>
       <p v-if="riskBusy" style="color:#6264A7;font-size:12px">DeepSeek 正在分析风险，请稍候…</p>
       <p v-if="riskMsg && !risk" style="font-size:12px;color:#BC4B00">{{ riskMsg }}</p>

@@ -84,6 +84,7 @@ type Store struct {
 	aiLogs     *mongo.Collection
 	releases   *mongo.Collection
 	users      *mongo.Collection
+	aiOutputs  *mongo.Collection
 }
 
 func New(uri string) (*Store, error) {
@@ -109,6 +110,7 @@ func New(uri string) (*Store, error) {
 		aiLogs:     db.Collection("ai_logs"),
 		releases:   db.Collection("releases"),
 		users:      db.Collection("users"),
+		aiOutputs:  db.Collection("ai_outputs"),
 	}
 	_, _ = s.baselines.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{"sprintId", 1}, {"capturedAt", -1}},

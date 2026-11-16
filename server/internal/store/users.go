@@ -68,7 +68,11 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, 
 	if err == mongo.ErrNoDocuments {
 		return nil, nil
 	}
-	return &u, err
+	if err != nil {
+		return nil, err
+	}
+	u.PasswordSet = u.PasswordEnc != ""
+	return &u, nil
 }
 
 func (s *Store) CreateUser(ctx context.Context, u *User) error {
