@@ -38,7 +38,10 @@ func main() {
 		}
 	}
 
-	h := api.NewHandler(jc, st)
+	h, err := api.NewHandler(jc, st)
+	if err != nil {
+		log.Fatalf("初始化 AI 账号加密失败: %v", err)
+	}
 
 	r := gin.Default()
 	h.RegisterRoutes(r)

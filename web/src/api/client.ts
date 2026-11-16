@@ -1,6 +1,8 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
+let syncInFlight: Promise<{ ok: boolean; updated: number; full: boolean }> | null = null
+let lastSyncAt = 0
 
 // JIRA 原生搜索页地址（右上角「在 JIRA 查看」用），baseUrl 缺省取 BROWSE 的站点根
 export function jqlSearchUrl(jql: string, baseUrl?: string) {
@@ -14,18 +16,38 @@ async function get<T>(path: string): Promise<T> {
   return r.json() as Promise<T>
 }
 
+async function send<T>(path: string, method: string, body?: any, token?: string): Promise<T> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (token) headers['X-Unlock-Token'] = token
+  const r = await fetch(path, {
+    method, headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  })
+  const data = await r.json()
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+  return data as T
+}
+
 export const apiClient = {
   getHomeSummary: () => get<HomeSummary>('/api/home/summary'),
   syncIssues: async () => {
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 5000)
-    try {
-      const r = await fetch('/api/sync', { method: 'POST', signal: ctrl.signal })
-      if (!r.ok) throw new Error(`HTTP ${r.status}`)
-      return await r.json() as { ok: boolean; updated: number; full: boolean }
-    } finally {
-      clearTimeout(timer)
-    }
+    if (syncInFlight) return syncInFlight
+    if (Date.now() - lastSyncAt < 30_000) return { ok: true, updated: 0, full: false }
+    syncInFlight = (async () => {
+      const ctrl = new AbortController()
+      // 首次全量约需 1 分钟，放宽超时避免前端提前中断
+      const timer = setTimeout(() => ctrl.abort(), 90000)
+      try {
+        const r = await fetch('/api/sync', { method: 'POST', signal: ctrl.signal })
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        return await r.json() as { ok: boolean; updated: number; full: boolean }
+      } finally {
+        clearTimeout(timer)
+        lastSyncAt = Date.now()
+      }
+    })()
+    try { return await syncInFlight } finally { syncInFlight = null }
   },
   getSprints: () => get<Sprint[]>('/api/sprints'),
   getIssues: (id: number) => get<Issue[]>(`/api/sprints/${id}/issues`),
@@ -211,5 +233,24 @@ export const apiClient = {
   unlinkIssueMeeting: async (key: string, meetingId: string) => {
     const r = await fetch(`/api/issues/${encodeURIComponent(key)}/meetings/${encodeURIComponent(meetingId)}`, { method: 'DELETE' })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
-  }
+  },
+
+  aiOverview: () => get<AIOverview>('/api/ai/overview'),
+  aiAdminStatus: () => get<{ configured: boolean }>('/api/ai/admin/status'),
+  aiSetAdminPassword: (password: string) => send<AIUnlockResult>('/api/ai/admin/password', 'POST', { password }),
+  aiUnlock: (password: string) => send<AIUnlockResult>('/api/ai/admin/unlock', 'POST', { password }),
+  aiDecryptPassword: (id: string, token: string) => send<{ password: string }>(`/api/ai/accounts/${encodeURIComponent(id)}/password`, 'GET', undefined, token),
+  aiSaveAccount: (id: string, body: { account: string; tool: string; owner: string; password: string; note: string; quotaExhausted?: boolean }) =>
+    send<AIAccount>(id ? `/api/ai/accounts/${encodeURIComponent(id)}` : '/api/ai/accounts', id ? 'PUT' : 'POST', body),
+  aiDeleteAccount: (id: string) => send<{ ok: boolean }>(`/api/ai/accounts/${encodeURIComponent(id)}`, 'DELETE'),
+  aiSavePerson: (id: string, body: { name: string; dept: string }) =>
+    send<AIPerson>(id ? `/api/ai/people/${encodeURIComponent(id)}` : '/api/ai/people', id ? 'PUT' : 'POST', body),
+  aiDeletePerson: (id: string) => send<{ ok: boolean }>(`/api/ai/people/${encodeURIComponent(id)}`, 'DELETE'),
+  aiAddLink: (person: string, account: string) => send<AILink>('/api/ai/links', 'POST', { person, account }),
+  aiDeleteLink: (id: string) => send<{ ok: boolean }>(`/api/ai/links/${encodeURIComponent(id)}`, 'DELETE'),
+  aiSaveUsage: (scope: 'account' | 'person', key: string, month: string, value: number) =>
+    send<AIUsage>('/api/ai/usages', 'POST', { scope, key, month, value }),
+  aiDeleteUsage: (id: string) => send<{ ok: boolean }>(`/api/ai/usages/${encodeURIComponent(id)}`, 'DELETE'),
+  aiBalance: () => get<{ ok: boolean; error?: string; infos: AIBalanceInfo[] }>('/api/ai/balance'),
+  aiCallLogs: (limit = 200) => get<{ logs: AICallLog[] }>(`/api/ai/logs?limit=${limit}`)
 }

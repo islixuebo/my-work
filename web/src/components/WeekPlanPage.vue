@@ -255,38 +255,38 @@ async function onEdited(updated: Issue | null) {
 
 <template>
   <div style="padding:20px 24px">
-    <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
+    <div v-if="error" style="background:#FDF3F4;color:#C50F1F;border:1px solid #F1B9B9;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
 
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
-      <label style="font-size:14px;color:#374151">Sprint：</label>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:10px 14px;margin-bottom:16px">
+      <label style="font-size:13px;color:#242424">Sprint：</label>
       <select
         :value="selectedId ?? ''"
         @change="selectedId = +(($event.target as HTMLSelectElement).value); load()"
-        style="padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;min-width:280px"
+        style="padding:7px 10px;border:1px solid #D1D1D1;border-radius:4px;font-size:13px;min-width:280px"
       >
         <option v-for="s in sprints" :key="s.id" :value="s.id">
           {{ s.name }}（{{ fmtDate(s.startDate) }}~{{ fmtDate(s.endDate) }}）{{ s.isCurrent ? ' · 本周' : '' }}
         </option>
       </select>
-      <button :disabled="genBusy" @click="genBaseline" style="padding:7px 16px;border:none;background:#1a73e8;color:#fff;border-radius:6px;cursor:pointer">
+      <button :disabled="genBusy" @click="genBaseline" style="padding:5px 14px;border:none;background:#0F6CBD;color:#FFFFFF;border-radius:4px;cursor:pointer">
         {{ genBusy ? '生成中…' : '生成本周基线' }}
       </button>
-      <button :disabled="loading" @click="load" style="padding:7px 16px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer">
+      <button :disabled="loading" @click="load" style="padding:5px 14px;border:1px solid #D1D1D1;background:#FFFFFF;border-radius:4px;cursor:pointer">
         {{ loading ? '刷新中…' : '刷新核对' }}
       </button>
-      <button :disabled="!hasBaseline || reportBusy" @click="genReport" style="padding:7px 16px;border:none;background:#7c3aed;color:#fff;border-radius:6px;cursor:pointer">
+      <button :disabled="!hasBaseline || reportBusy" @click="genReport" style="padding:5px 14px;border:1px solid #6264A7;background:#FFFFFF;color:#6264A7;border-radius:4px;cursor:pointer">
         {{ reportBusy ? '生成中…' : '生成周报' }}
       </button>
-      <button :disabled="!hasBaseline || riskBusy" @click="genRisk" style="padding:7px 16px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;border-radius:6px;cursor:pointer">
+      <button :disabled="!hasBaseline || riskBusy" @click="genRisk" style="padding:5px 14px;border:1px solid #6264A7;background:#FFFFFF;color:#6264A7;border-radius:4px;cursor:pointer">
         {{ riskBusy ? '分析中…' : 'AI 风险分析' }}
       </button>
-      <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#6b7280">
+      <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#616161">
         截止日范围 <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
       </span>
-      <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="color:#1a73e8;font-size:13px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
+      <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="color:#0F6CBD;font-size:12px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
     </div>
 
-    <div v-if="!hasBaseline" style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;padding:10px 14px;border-radius:8px;margin-bottom:16px">
+    <div v-if="!hasBaseline" style="background:#FFF8F0;color:#BC4B00;border:1px solid #E0E0E0;padding:10px 14px;border-radius:8px;margin-bottom:16px">
       尚未生成本周基线，请点击「生成本周基线」锁定周初计划。
     </div>
 
@@ -304,51 +304,56 @@ async function onEdited(updated: Issue | null) {
         :key="k"
         :title="v.key ? '点击筛选，再点取消' : ''"
         @click="toggleKpi(v.key)"
-        :style="{background: kpiFilter && kpiFilter===v.key ? '#e8f0fe' : (v.label==='逾期数' && Number(v.val)>0 ? '#fff0f0':'#fff'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#1a73e8' : '#e5e6eb'), borderRadius:10, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
+        :style="{background: kpiFilter && kpiFilter===v.key ? '#F5F5F5' : (v.label==='逾期数' && Number(v.val)>0 ? '#FDF3F4':'#FFFFFF'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#0F6CBD' : '#E0E0E0'), borderRadius:8, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
       >
-        <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
-        <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.label==='逾期数' && Number(v.val)>0 ? '#b91c1c':'#1f2329'}">{{ v.val }}</div>
+        <div style="font-size:11px;color:#616161">{{ v.label }}</div>
+        <div :style="{fontSize:20,fontWeight:600,marginTop:4,color: v.label==='逾期数' && Number(v.val)>0 ? '#C50F1F':'#242424'}">{{ v.val }}</div>
       </div>
     </div>
 
     <section v-if="report || reportMsg || reportBusy" style="margin-bottom:22px">
       <div style="display:flex;align-items:center;gap:12px">
-        <h3 style="font-size:16px;margin:0">AI 周报<span v-if="reportModel" style="font-size:12px;color:#9ca3af;font-weight:400;margin-left:8px">{{ reportModel }}</span></h3>
-        <button v-if="report" @click="copyReport" style="padding:4px 12px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;border-radius:6px;cursor:pointer;font-size:12px">复制</button>
+        <h3 style="font-size:14px;color:#0F6CBD;margin:0">AI 周报<span v-if="reportModel" style="font-size:11px;color:#BDBDBD;font-weight:400;margin-left:8px">{{ reportModel }}</span></h3>
+        <button v-if="report" @click="copyReport" style="padding:3px 10px;border:1px solid #6264A7;background:#FFFFFF;color:#6264A7;border-radius:4px;cursor:pointer;font-size:13px">复制</button>
       </div>
-      <pre v-if="report" style="white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #d8b4fe;border-radius:8px;padding:16px;font-size:13px;line-height:1.7;margin:10px 0 0">{{ report }}</pre>
-      <p v-if="reportBusy" style="color:#7c3aed;font-size:13px">DeepSeek 正在生成周报，请稍候…</p>
-      <p v-if="reportMsg && !report" :style="{fontSize:13,color:reportMsg.startsWith('已复制')?'#15803d':'#b45309'}">{{ reportMsg }}</p>
-      <p v-else-if="reportMsg" :style="{fontSize:12,color:'#9ca3af'}">{{ reportMsg }}</p>
+      <pre v-if="report" style="white-space:pre-wrap;word-break:break-word;background:#FFFFFF;border:1px solid #B6B3DC;border-radius:8px;padding:16px;font-size:12px;line-height:1.7;margin:10px 0 0">{{ report }}</pre>
+      <p v-if="reportBusy" style="color:#6264A7;font-size:12px">DeepSeek 正在生成周报，请稍候…</p>
+      <p v-if="reportMsg && !report" :style="{fontSize:12,color:reportMsg.startsWith('已复制')?'#0E700E':'#BC4B00'}">{{ reportMsg }}</p>
+      <p v-else-if="reportMsg" :style="{fontSize:11,color:'#BDBDBD'}">{{ reportMsg }}</p>
     </section>
 
     <section v-if="risk || riskMsg || riskBusy" style="margin-bottom:22px">
-      <h3 style="font-size:16px;margin:0">AI 风险分析</h3>
-      <pre v-if="risk" style="white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #d8b4fe;border-radius:8px;padding:16px;font-size:13px;line-height:1.7;margin:10px 0 0">{{ risk }}</pre>
-      <p v-if="riskBusy" style="color:#7c3aed;font-size:13px">DeepSeek 正在分析风险，请稍候…</p>
-      <p v-if="riskMsg && !risk" style="font-size:13px;color:#b45309">{{ riskMsg }}</p>
+      <h3 style="font-size:14px;color:#0F6CBD;margin:0">AI 风险分析</h3>
+      <pre v-if="risk" style="white-space:pre-wrap;word-break:break-word;background:#FFFFFF;border:1px solid #B6B3DC;border-radius:8px;padding:16px;font-size:12px;line-height:1.7;margin:10px 0 0">{{ risk }}</pre>
+      <p v-if="riskBusy" style="color:#6264A7;font-size:12px">DeepSeek 正在分析风险，请稍候…</p>
+      <p v-if="riskMsg && !risk" style="font-size:12px;color:#BC4B00">{{ riskMsg }}</p>
     </section>
 
     <section v-if="focusKeys.length" style="margin-bottom:22px">
-      <h3 style="font-size:16px">★ 重点关注（{{ focusKeys.length }}）</h3>
-      <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #fcd34d;border-radius:8px;overflow:hidden;table-layout:fixed">
+      <h3 style="font-size:14px;color:#0F6CBD">★ 重点关注（{{ focusKeys.length }}）</h3>
+      <table style="width:100%;border-collapse:collapse;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;overflow:hidden;table-layout:fixed">
         <colgroup>
           <col v-for="col in focusColumns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
         </colgroup>
+        <thead style="background:#FAFAFA;color:#616161;font-size:12px">
+          <tr>
+            <th v-for="col in focusColumns" :key="col.k" style="text-align:left;padding:6px 12px;white-space:nowrap">{{ col.t }}</th>
+          </tr>
+        </thead>
         <tbody>
-          <tr v-for="row in focusTree" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fffdf5' : '#fffbeb'}">
+          <tr v-for="row in focusTree" :key="row.it.key" :style="{borderTop:'1px solid #F0F0F0', fontSize:11, background: row.depth ? '#FFF8F0' : '#FFF8F0'}">
             <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
-              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
+              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#BDBDBD;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
               <span v-else style="display:inline-block;width:14px"></span>
-              <a :href="apiClient.browseUrl(row.it.key, browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ row.it.key }}</a>
+              <a :href="apiClient.browseUrl(row.it.key, browseBase)" target="_blank" style="color:#0F6CBD;text-decoration:none">{{ row.it.key }}</a>
             </td>
             <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400}">{{ row.it.summary }}</td>
             <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
             <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
             <td :title="row.it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ row.it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
-              <button @click="toggleFocus(row.it.key)" :title="focusSet.has(row.it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">★</button>
-              <button @click="openEdit(row.it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="toggleFocus(row.it.key)" :title="focusSet.has(row.it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#D97706;font-size:13px">★</button>
+              <button @click="openEdit(row.it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#0F6CBD;font-size:13px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>
@@ -356,32 +361,32 @@ async function onEdited(updated: Issue | null) {
     </section>
 
     <section v-for="grp in groups" :key="grp.label" style="margin-bottom:22px">
-      <h3 style="font-size:16px">{{ grp.label }}（{{ grp.items.length }}）</h3>
-      <div v-if="grp.items.length===0" style="color:#9ca3af;font-size:13px">无</div>
-      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;table-layout:fixed">
+      <h3 style="font-size:14px;color:#0F6CBD">{{ grp.label }}（{{ grp.items.length }}）</h3>
+      <div v-if="grp.items.length===0" style="color:#BDBDBD;font-size:12px">无</div>
+      <table v-else style="width:100%;border-collapse:collapse;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;overflow:hidden;table-layout:fixed">
         <colgroup>
           <col v-for="col in groupColumns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
         </colgroup>
-        <thead style="background:#fafafa;color:#6b7280;font-size:12px">
+        <thead style="background:#FAFAFA;color:#616161;font-size:11px">
           <tr>
             <th v-for="col in groupColumns" :key="col.k" style="text-align:left;padding:8px 10px;white-space:nowrap">{{ col.t }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in grp.rows" :key="keyOf(row.it)" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fafbfc' : '#fff'}">
+          <tr v-for="row in grp.rows" :key="keyOf(row.it)" :style="{borderTop:'1px solid #F0F0F0', fontSize:11, background: row.depth ? '#F5F5F5' : '#FFFFFF'}">
             <td :title="keyOf(row.it)" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
-              <span v-if="row.expandable" @click="toggleNode(keyOf(row.it))" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(keyOf(row.it)) ? '▸' : '▾' }}</span>
+              <span v-if="row.expandable" @click="toggleNode(keyOf(row.it))" style="cursor:pointer;display:inline-block;width:14px;color:#BDBDBD;user-select:none">{{ collapsed.has(keyOf(row.it)) ? '▸' : '▾' }}</span>
               <span v-else style="display:inline-block;width:14px"></span>
-              <a :href="apiClient.browseUrl(keyOf(row.it), browseBase)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ keyOf(row.it) }}</a>
+              <a :href="apiClient.browseUrl(keyOf(row.it), browseBase)" target="_blank" style="color:#0F6CBD;text-decoration:none">{{ keyOf(row.it) }}</a>
             </td>
             <td :title="summaryOf(row.it)" :style="{padding:'8px 10px', fontWeight: typeOf(row.it)==='Epic' ? 600 : 400}">{{ summaryOf(row.it) }}</td>
             <td :title="typeOf(row.it)" style="padding:8px 10px;white-space:nowrap">{{ typeOf(row.it) }}</td>
             <td :title="assigneeOf(row.it)" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ assigneeOf(row.it) }}</td>
             <td :title="dueOf(row.it)" style="padding:8px 10px;white-space:nowrap">{{ dueOf(row.it) }}</td>
-            <td :title="movedOf(row.it) || ''" style="padding:8px 10px;white-space:nowrap"><span v-if="movedOf(row.it)" style="color:#b45309">{{ movedOf(row.it) }}</span></td>
+            <td :title="movedOf(row.it) || ''" style="padding:8px 10px;white-space:nowrap"><span v-if="movedOf(row.it)" style="color:#BC4B00">{{ movedOf(row.it) }}</span></td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
-              <button @click="toggleFocus(keyOf(row.it))" :title="focusSet.has(keyOf(row.it)) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(keyOf(row.it)) ? '★' : '☆' }}</button>
-              <button @click="openEdit(row.it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="toggleFocus(keyOf(row.it))" :title="focusSet.has(keyOf(row.it)) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#D97706;font-size:13px">{{ focusSet.has(keyOf(row.it)) ? '★' : '☆' }}</button>
+              <button @click="openEdit(row.it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#0F6CBD;font-size:13px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>

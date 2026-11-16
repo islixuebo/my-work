@@ -161,3 +161,68 @@ export interface Meeting {
   createdAt: string
   updatedAt: string
 }
+
+export interface AIAccount {
+  id: string
+  account: string
+  tool: string
+  owner: string
+  quotaExhausted: boolean
+  passwordSet: boolean
+  note: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AIPerson {
+  id: string
+  name: string
+  dept: string
+  createdAt: string
+}
+
+export interface AILink {
+  id: string
+  person: string
+  account: string
+}
+
+export interface AIUsage {
+  id: string
+  scope: 'account' | 'person'
+  key: string
+  month: string
+  value: number
+}
+
+export interface AICallLog {
+  id: string
+  time: string
+  feature: string
+  model: string
+  promptTokens: number
+  completionTokens: number
+  cachedTokens: number
+  totalTokens: number
+  cost: number
+}
+
+export interface AIBalanceInfo {
+  currency: string
+  total_balance: string
+  granted_balance: string
+  topped_up_balance: string
+}
+
+export interface AIOverview {
+  accounts: AIAccount[]
+  people: AIPerson[]
+  links: AILink[]
+  usages: AIUsage[]
+}
+
+export interface AIUnlockResult {
+  ok: boolean
+  token: string
+  expiresAt: string
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,17 +24,27 @@ type Handler struct {
 	jc *jira.Client
 	st *store.Store
 
-	sprintMu     sync.RWMutex
-	sprintCache  []jira.Sprint // Sprint 列表最近一次成功结果，JIRA 不可用时兜底
+	sprintMu    sync.RWMutex
+	sprintCache []jira.Sprint // Sprint 列表最近一次成功结果，JIRA 不可用时兜底
+	syncMu      sync.Mutex    // 多页面同时刷新时串行同步，避免水位竞争
+
+	aiCrypto *aiCrypto
+	aiAdmin  *aiAdminState
 }
 
-func NewHandler(jc *jira.Client, st *store.Store) *Handler {
-	return &Handler{jc: jc, st: st}
+func NewHandler(jc *jira.Client, st *store.Store) (*Handler, error) {
+	crypto, err := newAICrypto()
+	if err != nil {
+		return nil, err
+	}
+	return &Handler{jc: jc, st: st, aiCrypto: crypto, aiAdmin: &aiAdminState{tokens: map[string]time.Time{}}}, nil
 }
 
 // syncNow 增量同步任务到本地快照：首次全量，之后只拉 updated >= 上次同步-60s 的变更任务。
 // 回退 60s 防边界漏单，重叠部分 upsert 幂等。
 func (h *Handler) syncNow(ctx context.Context) (int, bool, error) {
+	h.syncMu.Lock()
+	defer h.syncMu.Unlock()
 	last, err := h.st.GetSyncState(ctx)
 	if err != nil {
 		return 0, false, err
@@ -303,7 +314,9 @@ func (h *Handler) ListFocus(c *gin.Context) {
 
 func (h *Handler) SetFocus(c *gin.Context) {
 	key := c.Param("key")
-	var body struct{ Note string `json:"note"` }
+	var body struct {
+		Note string `json:"note"`
+	}
 	_ = c.ShouldBindJSON(&body)
 	if err := h.st.SetFocus(context.Background(), key, body.Note); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -483,7 +496,9 @@ func (h *Handler) TestAIConfig(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "请先填写 API Key"})
 		return
 	}
-	reply, err := ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model).Test(context.Background())
+	cli := ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model)
+	h.hookAIUsage(cli, &cfg, "连接测试")
+	reply, err := cli.Test(context.Background())
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "error": err.Error()})
 		return
@@ -547,7 +562,9 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 	r := reconcile.Reconcile(bi, ci, time.Now())
 
 	sprintName := base.SprintName
-	report, err := ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model).Complete(context.Background(), ai.BuildReportPrompt(sprintName, r))
+	cli := ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model)
+	h.hookAIUsage(cli, cfg, "周报生成")
+	report, err := cli.Complete(context.Background(), ai.BuildReportPrompt(sprintName, r))
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"error": err.Error()})
 		return
@@ -555,8 +572,20 @@ func (h *Handler) GenerateReport(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"report": report, "sprintName": sprintName, "model": cfg.Model})
 }
 
+// hookAIUsage 给客户端挂上用量回调：每次成功调用写入调用日志（时间/功能/模型/token/估算费用）。
+func (h *Handler) hookAIUsage(cli *ai.Client, cfg *store.AIConfig, feature string) {
+	cli.SetUsageHook(func(u ai.Usage) {
+		_ = h.st.SaveAILog(context.Background(), store.AILog{
+			Time: time.Now(), Feature: feature, Model: cfg.Model,
+			PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens,
+			CachedTokens: u.CachedTokens, TotalTokens: u.TotalTokens,
+			Cost: ai.EstimateCost(cfg.Model, u),
+		})
+	})
+}
+
 // aiClientOrRespond 读取 AI 配置并构造客户端；未配置时写响应并返回 nil。
-func (h *Handler) aiClientOrRespond(c *gin.Context) *ai.Client {
+func (h *Handler) aiClientOrRespond(c *gin.Context, feature string) *ai.Client {
 	cfg, err := h.st.GetAIConfig(context.Background())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -566,7 +595,59 @@ func (h *Handler) aiClientOrRespond(c *gin.Context) *ai.Client {
 		c.JSON(http.StatusOK, gin.H{"error": "not_configured", "message": "请先在配置管理页配置 DeepSeek"})
 		return nil
 	}
-	return ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model)
+	cli := ai.New(cfg.BaseURL, cfg.APIKey, cfg.Model)
+	h.hookAIUsage(cli, cfg, feature)
+	return cli
+}
+
+// AIBalance 查询当前 API Key 的账户余额（DeepSeek /user/balance）。
+func (h *Handler) AIBalance(c *gin.Context) {
+	cfg, err := h.st.GetAIConfig(context.Background())
+	if err != nil || cfg == nil || cfg.APIKey == "" {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "请先配置 API Key"})
+		return
+	}
+	base := strings.TrimSuffix(strings.TrimRight(cfg.BaseURL, "/"), "/v1")
+	if base == "" {
+		base = "https://api.deepseek.com"
+	}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/user/balance", nil)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": err.Error()})
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(raw))})
+		return
+	}
+	var result struct {
+		BalanceInfos []map[string]any `json:"balance_infos"`
+		ErrorMsg     string           `json:"error_msg"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "解析余额响应失败: " + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": result.ErrorMsg == "", "error": result.ErrorMsg, "infos": result.BalanceInfos})
+}
+
+// AILogs 返回最近的模型调用记录。
+func (h *Handler) AILogs(c *gin.Context) {
+	limit, _ := strconv.ParseInt(c.Query("limit"), 10, 64)
+	logs, err := h.st.ListAILogs(context.Background(), limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"logs": logs})
 }
 
 // EpicAISummary AI 生成 Epic 分组摘要（epicKey 为空表示「未关联数字化项目」）。
@@ -579,7 +660,7 @@ func (h *Handler) EpicAISummary(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "project 必填"})
 		return
 	}
-	cli := h.aiClientOrRespond(c)
+	cli := h.aiClientOrRespond(c, "Epic摘要")
 	if cli == nil {
 		return
 	}
@@ -617,7 +698,7 @@ func (h *Handler) EpicAISummary(c *gin.Context) {
 // RiskAIAnalysis 基于周计划核对数据生成 AI 风险分析。
 func (h *Handler) RiskAIAnalysis(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	cli := h.aiClientOrRespond(c)
+	cli := h.aiClientOrRespond(c, "风险分析")
 	if cli == nil {
 		return
 	}
@@ -724,11 +805,11 @@ func (h *Handler) HomeSummary(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"currentSprint":       gin.H{"id": cur.ID, "name": cur.Name, "startDate": cur.StartDate, "endDate": cur.EndDate},
-		"kpi":                 kpiOut,
-		"focusTasks":          focusTasks,
-		"focusCount":          len(focusTasks),
-		"relatedTasks":        relatedTasks,
+		"currentSprint": gin.H{"id": cur.ID, "name": cur.Name, "startDate": cur.StartDate, "endDate": cur.EndDate},
+		"kpi":           kpiOut,
+		"focusTasks":    focusTasks,
+		"focusCount":    len(focusTasks),
+		"relatedTasks":  relatedTasks,
 	})
 }
 
@@ -1167,7 +1248,7 @@ func (h *Handler) GenerateMeetingMinutes(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请先填写会议要点"})
 		return
 	}
-	cli := h.aiClientOrRespond(c)
+	cli := h.aiClientOrRespond(c, "会议纪要")
 	if cli == nil {
 		return
 	}
@@ -1248,6 +1329,8 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.PUT("/api/excluded-projects", h.PutExcludedProjects)
 	r.POST("/api/ai/config/test", h.TestAIConfig)
 	r.POST("/api/ai/models", h.ListAIModels)
+	r.GET("/api/ai/balance", h.AIBalance)
+	r.GET("/api/ai/logs", h.AILogs)
 	r.POST("/api/sprints/:id/report", h.GenerateReport)
 	r.POST("/api/ai/epic-summary", h.EpicAISummary)
 	r.POST("/api/ai/risk-analysis/:id", h.RiskAIAnalysis)
@@ -1257,4 +1340,19 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/meetings/:id", h.GetMeeting)
 	r.PUT("/api/meetings/:id", h.UpdateMeeting)
 	r.DELETE("/api/meetings/:id", h.DeleteMeeting)
+	r.GET("/api/ai/overview", h.AIOverview)
+	r.POST("/api/ai/accounts", h.CreateAIAccount)
+	r.PUT("/api/ai/accounts/:id", h.UpdateAIAccount)
+	r.DELETE("/api/ai/accounts/:id", h.DeleteAIAccount)
+	r.GET("/api/ai/accounts/:id/password", h.DecryptAIAccountPassword)
+	r.POST("/api/ai/people", h.CreateAIPerson)
+	r.PUT("/api/ai/people/:id", h.UpdateAIPerson)
+	r.DELETE("/api/ai/people/:id", h.DeleteAIPerson)
+	r.POST("/api/ai/links", h.CreateAILink)
+	r.DELETE("/api/ai/links/:id", h.DeleteAILink)
+	r.POST("/api/ai/usages", h.UpsertAIUsage)
+	r.DELETE("/api/ai/usages/:id", h.DeleteAIUsage)
+	r.GET("/api/ai/admin/status", h.AIAdminStatus)
+	r.POST("/api/ai/admin/password", h.SetAIAdminPassword)
+	r.POST("/api/ai/admin/unlock", h.UnlockAIAdmin)
 }

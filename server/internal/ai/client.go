@@ -21,12 +21,24 @@ type Message struct {
 	Content string `json:"content"`
 }
 
+// Usage 是一次模型调用返回的 token 用量。
+type Usage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+	CachedTokens     int `json:"cached_tokens"`
+}
+
 type Client struct {
 	baseURL string
 	apiKey  string
 	model   string
 	http    *http.Client
+	onUsage func(Usage)
 }
+
+// SetUsageHook 注册用量回调（每次成功调用后触发，用于写调用日志）。
+func (c *Client) SetUsageHook(fn func(Usage)) { c.onUsage = fn }
 
 func New(baseURL, apiKey, model string) *Client {
 	return &Client{
@@ -69,6 +81,14 @@ type chatResponse struct {
 			Content string `json:"content"`
 		} `json:"message"`
 	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+		TotalTokens      int `json:"total_tokens"`
+		PromptTokensDetails *struct {
+			CachedTokens int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -107,6 +127,22 @@ func (c *Client) chat(ctx context.Context, msgs []Message, maxTokens int) (strin
 	}
 	if len(cr.Choices) == 0 {
 		return "", fmt.Errorf("deepseek 返回空 choices")
+	}
+	if cr.Usage != nil {
+		u := Usage{
+			PromptTokens:     cr.Usage.PromptTokens,
+			CompletionTokens: cr.Usage.CompletionTokens,
+			TotalTokens:      cr.Usage.TotalTokens,
+		}
+		if cr.Usage.PromptTokensDetails != nil {
+			u.CachedTokens = cr.Usage.PromptTokensDetails.CachedTokens
+		}
+		if u.TotalTokens == 0 {
+			u.TotalTokens = u.PromptTokens + u.CompletionTokens
+		}
+		if c.onUsage != nil {
+			c.onUsage(u)
+		}
 	}
 	return cr.Choices[0].Message.Content, nil
 }

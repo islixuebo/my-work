@@ -196,7 +196,7 @@ const columns = [
 
 <template>
   <div style="padding:20px 24px">
-    <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
+    <div v-if="error" style="background:#FDF3F4;color:#C50F1F;border:1px solid #F1B9B9;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:16px">
       <div
@@ -210,85 +210,85 @@ const columns = [
         :key="k"
         :title="v.key ? '点击筛选，再点取消' : ''"
         @click="toggleKpi(v.key)"
-        :style="{background: kpiFilter && kpiFilter===v.key ? '#e8f0fe' : (v.red ? '#fff0f0' : '#fff'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#1a73e8' : (v.red ? '#fecaca' : '#e5e6eb')), borderRadius:10, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
+        :style="{background: kpiFilter && kpiFilter===v.key ? '#F5F5F5' : (v.red ? '#FDF3F4' : '#FFFFFF'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#0F6CBD' : (v.red ? '#F1B9B9' : '#E0E0E0')), borderRadius:8, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
       >
-        <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
-        <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.red ? '#b91c1c' : '#1f2329'}">{{ v.val }}</div>
+        <div style="font-size:11px;color:#616161">{{ v.label }}</div>
+        <div :style="{fontSize:20,fontWeight:600,marginTop:4,color: v.red ? '#C50F1F' : '#242424'}">{{ v.val }}</div>
       </div>
     </div>
 
-    <h2 style="margin-top:0;font-size:20px">数字化项目</h2>
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#6b7280;font-size:14px;margin-bottom:16px">
-      SDCDIGI 项目全部任务 · 共 <b style="color:#1f2329">{{ issues.length }}</b> 条
-      <span>· 与我相关 <b style="color:#b45309">{{ relatedCount }}</b></span>
-      <span style="color:#9ca3af">（按周查看请用「周计划」）</span>
-      <button :disabled="loading" @click="load" style="padding:4px 12px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer;font-size:12px">
+    <h2 style="margin-top:0;font-size:18px">数字化项目</h2>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#616161;font-size:13px;margin-bottom:16px">
+      SDCDIGI 项目全部任务 · 共 <b style="color:#242424">{{ issues.length }}</b> 条
+      <span>· 与我相关 <b style="color:#BC4B00">{{ relatedCount }}</b></span>
+      <span style="color:#BDBDBD">（按周查看请用「周计划」）</span>
+      <button :disabled="loading" @click="load" style="padding:3px 10px;border:1px solid #D1D1D1;background:#FFFFFF;border-radius:4px;cursor:pointer;font-size:11px">
         {{ loading ? '同步中…' : '刷新' }}
       </button>
-      <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="margin-left:auto;color:#1a73e8;font-size:13px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
+      <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="margin-left:auto;color:#0F6CBD;font-size:12px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
     </div>
 
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px 14px">
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:10px 14px">
       <MultiSelect v-model="filterType" :options="typeOptions" placeholder="全部类型" />
       <MultiSelect v-model="filterStatus" :options="statusOptions" placeholder="全部状态" />
       <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
-      <label style="font-size:13px;color:#b45309;display:flex;align-items:center;gap:4px;cursor:pointer" title="按「配置管理 → 与我相关」的条件匹配">
+      <label style="font-size:12px;color:#BC4B00;display:flex;align-items:center;gap:4px;cursor:pointer" title="按「配置管理 → 与我相关」的条件匹配">
         <input type="checkbox" v-model="onlyRelated" />只看与我相关
       </label>
-      <label style="font-size:13px;color:#374151;display:flex;align-items:center;gap:4px;cursor:pointer">
+      <label style="font-size:12px;color:#242424;display:flex;align-items:center;gap:4px;cursor:pointer">
         <input type="checkbox" v-model="onlyFocus" />只看关注
       </label>
       <input
         v-model="searchText"
         placeholder="搜索 Key 或标题…"
-        style="flex:1;min-width:180px;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px"
+        style="flex:1;min-width:180px;padding:6px 10px;border:1px solid #D1D1D1;border-radius:4px;font-size:12px"
       />
-      <span v-if="hasFilter" style="font-size:12px;color:#9ca3af;cursor:pointer" @click="clearFilters">清除</span>
+      <span v-if="hasFilter" style="font-size:11px;color:#BDBDBD;cursor:pointer" @click="clearFilters">清除</span>
     </div>
 
-    <div v-if="!epicGroups.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
+    <div v-if="!epicGroups.length" style="color:#BDBDBD;font-size:12px;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:16px">
       {{ loading ? '加载中…' : '当前无匹配任务。' }}
     </div>
     <div v-for="grp in epicGroups" :key="grp.epic" style="margin-bottom:18px">
-      <h3 style="font-size:15px;margin:0 0 6px;color:#1a73e8;display:flex;align-items:center;gap:8px">
-        <span>{{ grp.epic }}<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:8px">{{ grp.items.length }} 条</span></span>
-        <button @click="toggleAISummary(grp)" style="padding:2px 10px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;border-radius:6px;cursor:pointer;font-size:12px;font-weight:400">
+      <h3 style="font-size:14px;color:#0F6CBD;margin:0 0 6px;color:#0F6CBD;display:flex;align-items:center;gap:8px">
+        <span>{{ grp.epic }}<span style="color:#BDBDBD;font-weight:400;font-size:11px;margin-left:8px">{{ grp.items.length }} 条</span></span>
+        <button @click="toggleAISummary(grp)" style="padding:2px 10px;border:1px solid #6264A7;background:#FFFFFF;color:#6264A7;border-radius:4px;cursor:pointer;font-size:11px;font-weight:400">
           {{ aiState(grp.epic)?.loading ? '生成中…' : (aiState(grp.epic)?.text ? '收起摘要' : 'AI 摘要') }}
         </button>
       </h3>
-      <div v-if="aiState(grp.epic)" style="background:#faf5ff;border:1px solid #d8b4fe;border-radius:8px;padding:10px 14px;font-size:13px;line-height:1.7;color:#4b5563;margin-bottom:8px">
-        <span v-if="aiState(grp.epic)!.error" style="color:#b45309">{{ aiState(grp.epic)!.error }}</span>
+      <div v-if="aiState(grp.epic)" style="background:#F5F4FB;border:1px solid #B6B3DC;border-radius:8px;padding:10px 14px;font-size:12px;line-height:1.7;color:#616161;margin-bottom:8px">
+        <span v-if="aiState(grp.epic)!.error" style="color:#BC4B00">{{ aiState(grp.epic)!.error }}</span>
         <template v-else>{{ aiState(grp.epic)!.text }}</template>
       </div>
-      <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;table-layout:fixed">
+      <table style="width:100%;border-collapse:collapse;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;overflow:hidden;table-layout:fixed">
         <colgroup>
           <col v-for="col in columns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
         </colgroup>
-        <thead style="background:#fafafa;color:#6b7280;font-size:12px">
+        <thead style="background:#FAFAFA;color:#616161;font-size:11px">
           <tr>
             <th v-for="col in columns" :key="col.k"
               @click="sortBy(col.k)" style="text-align:left;padding:8px 10px;cursor:pointer;user-select:none;white-space:nowrap">
-              {{ col.t }} <span style="color:#b0b6bf;font-size:10px">{{ icon(col.k) }}</span>
+              {{ col.t }} <span style="color:#BDBDBD;font-size:10px">{{ icon(col.k) }}</span>
             </th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in grp.rows" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fafbfc' : '#fff'}">
+          <tr v-for="row in grp.rows" :key="row.it.key" :style="{borderTop:'1px solid #F0F0F0', fontSize:11, background: row.depth ? '#F5F5F5' : '#FFFFFF'}">
             <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
-              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
+              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#BDBDBD;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
               <span v-else style="display:inline-block;width:14px"></span>
-              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ row.it.key }}</a>
+              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#0F6CBD;text-decoration:none">{{ row.it.key }}</a>
             </td>
-            <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400, color: row.it.type==='Epic' ? '#1a73e8' : '#1f2329'}">{{ row.it.summary }}</td>
+            <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400, color: row.it.type==='Epic' ? '#0F6CBD' : '#242424'}">{{ row.it.summary }}</td>
             <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
             <td :title="row.it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-              <span :style="{color: row.it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ row.it.status }}</span>
+              <span :style="{color: row.it.statusCategory==='done' ? '#0E700E' : '#242424'}">{{ row.it.status }}</span>
             </td>
             <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
             <td :title="row.it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ row.it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
-              <button @click="toggleFocus(row.it.key)" :title="focusSet.has(row.it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px">{{ focusSet.has(row.it.key) ? '★' : '☆' }}</button>
-              <button @click="editing = row.it" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="toggleFocus(row.it.key)" :title="focusSet.has(row.it.key) ? '取消关注' : '关注'" style="border:none;background:none;cursor:pointer;color:#D97706;font-size:13px">{{ focusSet.has(row.it.key) ? '★' : '☆' }}</button>
+              <button @click="editing = row.it" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#0F6CBD;font-size:13px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>

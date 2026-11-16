@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
@@ -75,6 +76,11 @@ type Store struct {
 	jiraConfig *mongo.Collection
 	issueCache *mongo.Collection
 	meetings   *mongo.Collection
+	aiAccounts *mongo.Collection
+	aiPeople   *mongo.Collection
+	aiLinks    *mongo.Collection
+	aiUsages   *mongo.Collection
+	aiLogs     *mongo.Collection
 }
 
 func New(uri string) (*Store, error) {
@@ -93,6 +99,11 @@ func New(uri string) (*Store, error) {
 		jiraConfig: db.Collection("app_config"),
 		issueCache: db.Collection("issue_cache"),
 		meetings:   db.Collection("meetings"),
+		aiAccounts: db.Collection("ai_accounts"),
+		aiPeople:   db.Collection("ai_people"),
+		aiLinks:    db.Collection("ai_links"),
+		aiUsages:   db.Collection("ai_usages"),
+		aiLogs:     db.Collection("ai_logs"),
 	}
 	_, _ = s.baselines.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{"sprintId", 1}, {"capturedAt", -1}},
@@ -100,6 +111,10 @@ func New(uri string) (*Store, error) {
 	_, _ = s.focus.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{"key", 1}}, Options: options.Index().SetUnique(true),
 	})
+	s.initAIIndexes(ctx)
+	if err := s.SeedAIAccounts(ctx); err != nil {
+		log.Printf("警告: AI 账号种子导入失败: %v", err)
+	}
 	return s, nil
 }
 

@@ -131,19 +131,19 @@ const focusColumns = [
 
 <template>
   <div style="padding:20px 24px">
-    <div v-if="error" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
+    <div v-if="error" style="background:#FDF3F4;color:#C50F1F;border:1px solid #F1B9B9;padding:10px 14px;border-radius:8px;margin-bottom:16px">{{ error }}</div>
 
-    <h2 style="margin-top:0;font-size:20px">首页总览</h2>
+    <h2 style="margin-top:0;font-size:18px">首页总览</h2>
 
-    <div v-if="summary?.currentSprint" style="color:#6b7280;font-size:14px;margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <div v-if="summary?.currentSprint" style="color:#616161;font-size:13px;margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <span>
-        当前周：<b style="color:#1f2329">{{ summary.currentSprint.name }}</b>
+        当前周：<b style="color:#242424">{{ summary.currentSprint.name }}</b>
         （{{ fmtDate(summary.currentSprint.startDate) }} ~ {{ fmtDate(summary.currentSprint.endDate) }}）
       </span>
-      <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#6b7280">
+      <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#616161">
         截止日范围 <DateRange v-model:start="dateRange.startDate" v-model:end="dateRange.endDate" />
       </span>
-      <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="color:#1a73e8;font-size:13px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
+      <a :href="jqlUrl" target="_blank" title="在 JIRA 中按当前筛选查看" style="color:#0F6CBD;font-size:12px;text-decoration:none;white-space:nowrap">在 JIRA 查看 ↗</a>
     </div>
 
     <div v-if="summary?.kpi" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin-bottom:24px">
@@ -158,47 +158,47 @@ const focusColumns = [
         :key="k"
         :title="v.key ? '点击筛选下方任务，再点取消' : ''"
         @click="toggleKpi(v.key)"
-        :style="{background: kpiFilter && kpiFilter===v.key ? '#e8f0fe' : (v.red ? '#fff0f0' : '#fff'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#1a73e8' : (v.red ? '#fecaca' : '#e5e6eb')), borderRadius:10, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
+        :style="{background: kpiFilter && kpiFilter===v.key ? '#F5F5F5' : (v.red ? '#FDF3F4' : '#FFFFFF'), border:'1px solid ' + (kpiFilter && kpiFilter===v.key ? '#0F6CBD' : (v.red ? '#F1B9B9' : '#E0E0E0')), borderRadius:8, padding:'14px 16px', cursor: v.key ? 'pointer' : 'default'}"
       >
-        <div style="font-size:12px;color:#6b7280">{{ v.label }}</div>
-        <div :style="{fontSize:24,fontWeight:600,marginTop:4,color: v.red ? '#b91c1c' : '#1f2329'}">{{ v.val }}</div>
+        <div style="font-size:11px;color:#616161">{{ v.label }}</div>
+        <div :style="{fontSize:20,fontWeight:600,marginTop:4,color: v.red ? '#C50F1F' : '#242424'}">{{ v.val }}</div>
       </div>
     </div>
-    <div v-else style="background:#fffbeb;color:#b45309;border:1px solid #fde68a;padding:10px 14px;border-radius:8px;margin-bottom:24px">
+    <div v-else style="background:#FFF8F0;color:#BC4B00;border:1px solid #E0E0E0;padding:10px 14px;border-radius:8px;margin-bottom:24px">
       当前周尚未生成基线，去「周计划」页点击「生成本周基线」后这里会显示统计。
     </div>
 
     <section style="margin-bottom:24px">
-      <h3 style="font-size:16px">📋 与我相关（{{ relatedRows.length }}）<span style="color:#9ca3af;font-weight:400;font-size:12px;margin-left:6px">按「配置管理 → 与我相关」的配置聚合</span></h3>
-      <div v-if="!relatedRows.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
+      <h3 style="font-size:14px;color:#0F6CBD">📋 与我相关（{{ relatedRows.length }}）<span style="color:#BDBDBD;font-weight:400;font-size:11px;margin-left:6px">按「配置管理 → 与我相关」的配置聚合</span></h3>
+      <div v-if="!relatedRows.length" style="color:#BDBDBD;font-size:12px;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:16px">
         暂无相关任务。去「配置管理」配置各项目的状态/报告人/经办人条件。
       </div>
-      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #bfdbfe;border-radius:8px;overflow:hidden;table-layout:fixed">
+      <table v-else style="width:100%;border-collapse:collapse;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;overflow:hidden;table-layout:fixed">
         <colgroup>
           <col v-for="col in relatedColumns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
         </colgroup>
-        <thead style="background:#eff6ff;color:#1d4ed8;font-size:12px">
+        <thead style="background:#FAFAFA;color:#616161;font-size:12px">
           <tr>
             <th v-for="col in relatedColumns" :key="col.k" style="text-align:left;padding:8px 10px;white-space:nowrap">{{ col.t }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in relatedRows" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fafbfc' : '#fff'}">
+          <tr v-for="row in relatedRows" :key="row.it.key" :style="{borderTop:'1px solid #F0F0F0', fontSize:11, background: row.depth ? '#F5F5F5' : '#FFFFFF'}">
             <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
-              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
+              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#BDBDBD;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
               <span v-else style="display:inline-block;width:14px"></span>
-              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ row.it.key }}</a>
+              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#0F6CBD;text-decoration:none">{{ row.it.key }}</a>
             </td>
             <td :title="row.it.project" style="padding:8px 10px;white-space:nowrap">{{ row.it.project }}</td>
             <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400}">{{ row.it.summary }}</td>
             <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
             <td :title="row.it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-              <span :style="{color: row.it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ row.it.status }}</span>
+              <span :style="{color: row.it.statusCategory==='done' ? '#0E700E' : '#242424'}">{{ row.it.status }}</span>
             </td>
             <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
             <td :title="row.it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ row.it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center">
-              <button @click="openEdit(row.it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px">✎</button>
+              <button @click="openEdit(row.it)" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#0F6CBD;font-size:13px">✎</button>
             </td>
           </tr>
         </tbody>
@@ -206,39 +206,39 @@ const focusColumns = [
     </section>
 
     <section>
-      <h3 style="font-size:16px">★ 重点关注（{{ focusRows.length }}）</h3>
-      <div v-if="!focusRows.length" style="color:#9ca3af;font-size:13px;background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:16px">
+      <h3 style="font-size:14px;color:#0F6CBD">★ 重点关注（{{ focusRows.length }}）</h3>
+      <div v-if="!focusRows.length" style="color:#BDBDBD;font-size:12px;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:16px">
         暂无重点关注任务。去「周计划」页给任务打 ★，这里会聚合展示实时状态。
       </div>
-      <table v-else style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #fcd34d;border-radius:8px;overflow:hidden;table-layout:fixed">
+      <table v-else style="width:100%;border-collapse:collapse;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;overflow:hidden;table-layout:fixed">
         <colgroup>
           <col v-for="col in focusColumns" :key="col.k" :style="col.w ? { width: col.w + 'px' } : {}" />
         </colgroup>
-        <thead style="background:#fffbeb;color:#b45309;font-size:12px">
+        <thead style="background:#FAFAFA;color:#616161;font-size:12px">
           <tr>
             <th v-for="col in focusColumns" :key="col.k" style="text-align:left;padding:8px 10px;white-space:nowrap">{{ col.t }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in focusRows" :key="row.it.key" :style="{borderTop:'1px solid #f0f1f2', fontSize:13, background: row.depth ? '#fafbfc' : '#fff'}">
+          <tr v-for="row in focusRows" :key="row.it.key" :style="{borderTop:'1px solid #F0F0F0', fontSize:11, background: row.depth ? '#F5F5F5' : '#FFFFFF'}">
             <td :title="row.it.key" :style="{padding:'8px 10px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingLeft:(10 + row.depth*20)+'px'}">
-              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#9ca3af;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
+              <span v-if="row.expandable" @click="toggleNode(row.it.key)" style="cursor:pointer;display:inline-block;width:14px;color:#BDBDBD;user-select:none">{{ collapsed.has(row.it.key) ? '▸' : '▾' }}</span>
               <span v-else style="display:inline-block;width:14px"></span>
-              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#1a73e8;text-decoration:none">{{ row.it.key }}</a>
+              <a :href="apiClient.browseUrl(row.it.key)" target="_blank" style="color:#0F6CBD;text-decoration:none">{{ row.it.key }}</a>
             </td>
             <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400}">{{ row.it.summary }}</td>
             <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
             <td :title="row.it.status" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-              <span :style="{color: row.it.statusCategory==='done' ? '#15803d' : '#374151'}">{{ row.it.status }}</span>
+              <span :style="{color: row.it.statusCategory==='done' ? '#0E700E' : '#242424'}">{{ row.it.status }}</span>
             </td>
             <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
-            <td :title="row.it.duedate || '-'" :style="{padding:'8px 10px', whiteSpace:'nowrap', color: row.it.overdue ? '#b91c1c' : '#374151', fontWeight: row.it.overdue ? 600 : 400}">
-              {{ row.it.duedate || '-' }}<span v-if="row.it.overdue" style="margin-left:4px;font-size:12px">已逾期</span>
+            <td :title="row.it.duedate || '-'" :style="{padding:'8px 10px', whiteSpace:'nowrap', color: row.it.overdue ? '#C50F1F' : '#242424', fontWeight: row.it.overdue ? 600 : 400}">
+              {{ row.it.duedate || '-' }}<span v-if="row.it.overdue" style="margin-left:4px;font-size:11px">已逾期</span>
             </td>
             <td :title="String(row.it.sprintId)" style="padding:8px 10px;white-space:nowrap">{{ row.it.sprintId }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
-              <button @click="removeFocus(row.it.key)" style="border:none;background:none;cursor:pointer;color:#d97706;font-size:14px" title="取消关注">★</button>
-              <button @click="openEdit({ key: row.it.key, project: '', summary: row.it.summary, type: row.it.type, status: row.it.status, statusCategory: row.it.statusCategory, assignee: row.it.assignee || '', duedate: row.it.duedate, epicKey: '' })" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#1a73e8;font-size:14px;margin-left:6px">✎</button>
+              <button @click="removeFocus(row.it.key)" style="border:none;background:none;cursor:pointer;color:#D97706;font-size:13px" title="取消关注">★</button>
+              <button @click="openEdit({ key: row.it.key, project: '', summary: row.it.summary, type: row.it.type, status: row.it.status, statusCategory: row.it.statusCategory, assignee: row.it.assignee || '', duedate: row.it.duedate, epicKey: '' })" title="详情 / 编辑并反传 JIRA" style="border:none;background:none;cursor:pointer;color:#0F6CBD;font-size:13px;margin-left:6px">✎</button>
             </td>
           </tr>
         </tbody>

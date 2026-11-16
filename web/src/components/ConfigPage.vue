@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, inject, onMounted, computed } from 'vue'
 import { apiClient } from '../api/client'
-import type { JiraConfig, RelatedProject } from '../types'
+import type { JiraConfig, RelatedProject, AIBalanceInfo } from '../types'
 import MultiSelect from './MultiSelect.vue'
 
 const props = defineProps<{ config: JiraConfig | null }>()
@@ -44,7 +44,22 @@ async function loadModels(auto = false) {
   }
 }
 
+// —— API 账户余额 ——
+const balance = ref<{ ok: boolean; error?: string; infos: AIBalanceInfo[] } | null>(null)
+const balanceBusy = ref(false)
+async function loadBalance() {
+  balanceBusy.value = true
+  try {
+    balance.value = await apiClient.aiBalance()
+  } catch (e: any) {
+    balance.value = { ok: false, infos: [], error: e.message }
+  } finally {
+    balanceBusy.value = false
+  }
+}
+
 onMounted(async () => {
+  loadBalance()
   try {
     const cfg = await apiClient.getAIConfig()
     aiForm.value.baseUrl = cfg.baseUrl
@@ -229,13 +244,13 @@ async function saveAI() {
 }
 
 // —— 样式复用 ——
-const card = 'background:#fff;border:1px solid #e5e6eb;border-radius:10px;padding:22px 24px'
-const cardTitle = 'margin:0;font-size:16px;font-weight:600'
-const cardDesc = 'margin:6px 0 0;font-size:12px;color:#9ca3af'
-const field = 'display:block;font-size:13px;color:#6b7280'
-const input = 'display:block;width:100%;margin-top:6px;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;box-sizing:border-box'
-const btnTest = 'padding:8px 18px;border:1px solid #1a73e8;background:#fff;color:#1a73e8;border-radius:6px;cursor:pointer;font-size:13px'
-const btnSave = 'padding:8px 22px;border:none;background:#1a73e8;color:#fff;border-radius:6px;cursor:pointer;font-size:13px'
+const card = 'background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:22px 24px'
+const cardTitle = 'margin:0;font-size:14px;font-weight:600'
+const cardDesc = 'margin:6px 0 0;font-size:11px;color:#BDBDBD'
+const field = 'display:block;font-size:12px;color:#616161'
+const input = 'display:block;width:100%;margin-top:6px;padding:8px 10px;border:1px solid #D1D1D1;border-radius:4px;font-size:12px;box-sizing:border-box'
+const btnTest = 'padding:5px 14px;border:1px solid #0F6CBD;background:#FFFFFF;color:#0F6CBD;border-radius:4px;cursor:pointer;font-size:12px'
+const btnSave = 'padding:5px 14px;border:none;background:#0F6CBD;color:#FFFFFF;border-radius:4px;cursor:pointer;font-size:12px'
 
 // —— Tab 页签 ——
 type TabKey = 'jira' | 'ai' | 'related' | 'exclude'
@@ -250,43 +265,43 @@ function tabBtn(t: (typeof tabs)[number]) {
   const active = activeTab.value === t.key
   return {
     padding: '10px 18px', border: 'none', background: 'transparent', cursor: 'pointer',
-    fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6,
-    color: active ? '#1a73e8' : '#6b7280',
+    fontSize:13, display: 'inline-flex', alignItems: 'center', gap: 6,
+    color: active ? '#0F6CBD' : '#616161',
     fontWeight: active ? 600 : 400,
-    borderBottom: '2px solid ' + (active ? '#1a73e8' : 'transparent'),
+    borderBottom: '2px solid ' + (active ? '#0F6CBD' : 'transparent'),
     marginBottom: '-1px'
   }
 }
-const dot = (ok: boolean) => ({ width: 7, height: 7, borderRadius: 999, background: ok ? '#22c55e' : '#f59e0b', flexShrink: 0 })
+const dot = (ok: boolean) => ({ width: 7, height: 7, borderRadius: 999, background: ok ? '#0E700E' : '#BC4B00', flexShrink: 0 })
 function badge(ok: boolean) {
   return {
     display: 'inline-flex', alignItems: 'center', gap: 4,
-    padding: '2px 10px', borderRadius: 999, fontSize: 12,
-    background: ok ? '#f0fdf4' : '#fffbeb', color: ok ? '#15803d' : '#b45309',
-    border: ok ? '1px solid #bbf7d0' : '1px solid #fde68a'
+    padding: '2px 10px', borderRadius: 999, fontSize:11,
+    background: ok ? '#F0FDF4' : '#FFF8F0', color: ok ? '#0E700E' : '#BC4B00',
+    border: ok ? '1px solid #BBF7D0' : '1px solid #F8D8C0'
   }
 }
 function msgStyle(type: 'ok' | 'err') {
-  return { marginTop: '14px', fontSize: 13, color: type === 'ok' ? '#15803d' : '#b91c1c' }
+  return { marginTop: '14px', fontSize:12, color: type === 'ok' ? '#0E700E' : '#C50F1F' }
 }
 </script>
 
 <template>
   <div style="padding:20px 24px">
     <div style="margin-bottom:16px">
-      <h2 style="margin:0;font-size:20px">配置管理</h2>
-      <p style="margin:6px 0 0;font-size:13px;color:#6b7280">JIRA 数据源、AI 周报与「与我相关」匹配规则的集中配置，保存后即时生效（无需重启）。</p>
+      <h2 style="margin:0;font-size:18px">配置管理</h2>
+      <p style="margin:6px 0 0;font-size:12px;color:#616161">JIRA 数据源、AI 周报与「与我相关」匹配规则的集中配置，保存后即时生效（无需重启）。</p>
     </div>
 
     <!-- Tab 页签 -->
-    <div style="background:#fff;border:1px solid #e5e6eb;border-bottom:none;border-radius:10px 10px 0 0;padding:0 12px;display:flex;gap:2px">
+    <div style="background:#FFFFFF;border:1px solid #E0E0E0;border-bottom:none;border-radius:8px 10px 0 0;padding:0 12px;display:flex;gap:2px">
       <button v-for="t in tabs" :key="t.key" @click="activeTab = t.key" :style="tabBtn(t)">
         {{ t.label }}
         <span :style="dot(t.ok())" :title="t.ok() ? '已配置' : '未配置'" />
       </button>
     </div>
 
-    <div style="border:1px solid #e5e6eb;border-radius:0 10px 10px 10px;padding:22px 24px;background:#fff;min-height:420px">
+    <div style="border:1px solid #E0E0E0;border-radius:0 10px 10px 10px;padding:22px 24px;background:#FFFFFF;min-height:420px">
       <!-- JIRA 配置 -->
       <section v-if="activeTab==='jira'">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
@@ -294,9 +309,9 @@ function msgStyle(type: 'ok' | 'err') {
           <span :style="badge(!!config?.configured)">{{ config?.configured ? '已配置' : '未配置' }}</span>
         </div>
         <p v-if="config?.configured" :style="cardDesc">
-          当前 PAT：<code style="background:#f5f6f8;padding:1px 6px;border-radius:4px">{{ config.patMasked }}</code>（密码框留空表示不修改）
+          当前 PAT：<code style="background:#F5F5F5;padding:1px 6px;border-radius:4px">{{ config.patMasked }}</code>（密码框留空表示不修改）
         </p>
-        <p v-else style="color:#b45309;font-size:12px;margin:0 0 12px">尚未配置 PAT，请填写并「测试连接」确认后保存。</p>
+        <p v-else style="color:#BC4B00;font-size:11px;margin:0 0 12px">尚未配置 PAT，请填写并「测试连接」确认后保存。</p>
 
         <div style="display:flex;flex-direction:column;gap:14px;margin-top:14px">
           <label :style="field">
@@ -327,9 +342,9 @@ function msgStyle(type: 'ok' | 'err') {
           <span :style="badge(aiConfigured)">{{ aiConfigured ? '已配置' : '未配置' }}</span>
         </div>
         <p v-if="aiConfigured" :style="cardDesc">
-          当前 API Key：<code style="background:#f5f6f8;padding:1px 6px;border-radius:4px">{{ aiMasked }}</code>（密码框留空表示不修改）
+          当前 API Key：<code style="background:#F5F5F5;padding:1px 6px;border-radius:4px">{{ aiMasked }}</code>（密码框留空表示不修改）
         </p>
-        <p v-else style="color:#b45309;font-size:12px;margin:0 0 12px">尚未配置 API Key，填写后可生成周报。</p>
+        <p v-else style="color:#BC4B00;font-size:11px;margin:0 0 12px">尚未配置 API Key，填写后可生成周报。</p>
 
         <div style="display:flex;flex-direction:column;gap:14px;margin-top:14px">
           <label :style="field">
@@ -343,15 +358,16 @@ function msgStyle(type: 'ok' | 'err') {
           <label :style="field">
             模型
             <span style="display:flex;gap:8px;margin-top:6px">
-              <input v-model="aiForm.model" list="ai-model-list" placeholder="deepseek-chat（可下拉选择或手动输入）" style="flex:1;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;min-width:0" />
-              <button :disabled="modelsLoading" @click="loadModels()" style="padding:8px 14px;border:1px solid #1a73e8;background:#fff;color:#1a73e8;border-radius:6px;cursor:pointer;white-space:nowrap;font-size:13px">
+              <select v-model="aiForm.model" style="flex:1;min-width:0">
+                <option v-if="!aiModels.length" :value="aiForm.model">{{ aiForm.model || '加载中…' }}</option>
+                <option v-if="aiForm.model && aiModels.length && !aiModels.includes(aiForm.model)" :value="aiForm.model">{{ aiForm.model }}（当前）</option>
+                <option v-for="m in aiModels" :key="m" :value="m">{{ m }}</option>
+              </select>
+              <button :disabled="modelsLoading" @click="loadModels()" style="padding:3px 10px;border:1px solid #0F6CBD;background:#FFFFFF;color:#0F6CBD;border-radius:4px;cursor:pointer;white-space:nowrap">
                 {{ modelsLoading ? '获取中…' : '获取模型' }}
               </button>
             </span>
-            <datalist id="ai-model-list">
-              <option v-for="m in aiModels" :key="m" :value="m" />
-            </datalist>
-            <span v-if="aiModels.length" style="display:block;margin-top:6px;font-size:12px;color:#9ca3af">官方可用：{{ aiModels.join('、') }}</span>
+            <span v-if="aiModels.length" style="display:block;margin-top:6px;font-size:11px;color:#BDBDBD">官方可用：{{ aiModels.join('、') }}</span>
           </label>
         </div>
 
@@ -360,6 +376,23 @@ function msgStyle(type: 'ok' | 'err') {
           <button :disabled="aiBusy" @click="saveAI" :style="btnSave">保存</button>
         </div>
         <p v-if="aiMsg" :style="msgStyle(aiMsgType)">{{ aiMsg }}</p>
+
+        <div style="margin-top:20px;border-top:1px solid #E0E0E0;padding-top:16px">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <h4 style="margin:0;font-size:14px">账户余额</h4>
+            <button :disabled="balanceBusy" @click="loadBalance" style="padding:3px 10px;border:1px solid #D1D1D1;background:#FFFFFF;border-radius:4px;cursor:pointer">刷新余额</button>
+          </div>
+          <div v-if="balance?.ok && balance.infos.length" style="display:flex;gap:12px;flex-wrap:wrap">
+            <div v-for="(b, i) in balance.infos" :key="i" style="background:#FFFFFF;border:1px solid #E0E0E0;border-radius:8px;padding:12px 16px;min-width:180px">
+              <div style="font-size:11px;color:#616161">{{ b.currency || '余额' }}</div>
+              <div style="font-size:20px;font-weight:600;margin-top:4px">{{ Number(b.total_balance || 0).toFixed(2) }}</div>
+              <div style="font-size:11px;color:#616161;margin-top:4px">赠送 {{ Number(b.granted_balance || 0).toFixed(2) }} · 充值 {{ Number(b.topped_up_balance || 0).toFixed(2) }}</div>
+            </div>
+          </div>
+          <p v-else :style="{fontSize:13,color: balance?.error ? '#C50F1F' : '#616161',margin:0}">
+            {{ balanceBusy ? '查询中…' : (balance?.error || '暂无余额信息') }}
+          </p>
+        </div>
       </section>
 
       <!-- 与我相关 -->
@@ -373,35 +406,35 @@ function msgStyle(type: 'ok' | 'err') {
         </p>
 
         <div v-if="related.length" style="margin-top:16px;overflow-x:auto">
-          <table style="width:100%;border-collapse:collapse;border:1px solid #e5e6eb;border-radius:8px;overflow:hidden;min-width:760px">
-            <thead style="background:#fafafa;color:#6b7280;font-size:12px">
+          <table style="width:100%;border-collapse:collapse;border:1px solid #E0E0E0;border-radius:8px;overflow:hidden;min-width:760px">
+            <thead style="background:#FAFAFA;color:#616161;font-size:11px">
               <tr>
-                <th style="text-align:left;padding:8px 10px;width:160px">项目 Key</th>
-                <th style="text-align:left;padding:8px 10px">状态（多个用逗号分隔）</th>
-                <th style="text-align:left;padding:8px 10px;width:200px">报告人（显示名）</th>
-                <th style="text-align:left;padding:8px 10px;width:200px">经办人（显示名）</th>
-                <th style="text-align:left;padding:8px 10px;width:70px">操作</th>
+                <th style="text-align:left;padding:6px 12px;width:160px">项目 Key</th>
+                <th style="text-align:left;padding:6px 12px">状态（多个用逗号分隔）</th>
+                <th style="text-align:left;padding:6px 12px;width:200px">报告人（显示名）</th>
+                <th style="text-align:left;padding:6px 12px;width:200px">经办人（显示名）</th>
+                <th style="text-align:left;padding:6px 12px;width:70px">操作</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(p, idx) in related" :key="idx" style="border-top:1px solid #f0f1f2">
+              <tr v-for="(p, idx) in related" :key="idx" style="border-top:1px solid #F0F0F0">
                 <td style="padding:8px 10px"><input v-model="p.project" placeholder="如 SDCDIGI" :style="input + ';margin-top:0'" /></td>
                 <td style="padding:8px 10px"><input :value="statusesText(p)" @input="setStatusesText(p, ($event.target as HTMLInputElement).value)" placeholder="如：需求未就绪，待启动" :style="input + ';margin-top:0'" /></td>
                 <td style="padding:8px 10px"><input v-model="p.reporter" placeholder="如：李雪波；留空不限" :style="input + ';margin-top:0'" /></td>
                 <td style="padding:8px 10px"><input v-model="p.assignee" placeholder="如：李雪波；留空不限" :style="input + ';margin-top:0'" /></td>
                 <td style="padding:8px 10px">
-                  <button @click="removeRelatedRow(idx)" style="padding:5px 12px;border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:6px;cursor:pointer;font-size:12px">删除</button>
+                  <button @click="removeRelatedRow(idx)" style="padding:5px 12px;border:1px solid #F1B9B9;background:#FFFFFF;color:#C50F1F;border-radius:4px;cursor:pointer;font-size:11px">删除</button>
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div v-else style="margin-top:16px;color:#9ca3af;font-size:13px;background:#fafafa;border:1px dashed #e5e6eb;border-radius:8px;padding:16px;text-align:center">
+        <div v-else style="margin-top:16px;color:#BDBDBD;font-size:12px;background:#FAFAFA;border:1px dashed #E0E0E0;border-radius:8px;padding:16px;text-align:center">
           暂无项目，点击下方「添加项目」开始配置。
         </div>
 
         <div style="margin-top:14px;display:flex;gap:10px">
-          <button :disabled="relatedBusy" @click="addRelatedRow" style="padding:6px 14px;border:1px dashed #d1d5db;background:#fff;color:#6b7280;border-radius:6px;cursor:pointer;font-size:13px">+ 添加项目</button>
+          <button :disabled="relatedBusy" @click="addRelatedRow" style="padding:6px 14px;border:1px dashed #D1D1D1;background:#FFFFFF;color:#616161;border-radius:4px;cursor:pointer;font-size:12px">+ 添加项目</button>
           <button :disabled="relatedBusy" @click="saveRelated" :style="btnSave">保存</button>
         </div>
         <p v-if="relatedMsg" :style="msgStyle(relatedMsgType)">{{ relatedMsg }}</p>
@@ -422,7 +455,7 @@ function msgStyle(type: 'ok' | 'err') {
           <div style="margin-top:8px">
             <MultiSelect v-model="excludedLabels" :options="allProjectOptions" placeholder="不排除任何项目" />
           </div>
-          <p v-if="excluded.length" style="margin:10px 0 0;font-size:12px;color:#6b7280;line-height:1.8">
+          <p v-if="excluded.length" style="margin:10px 0 0;font-size:11px;color:#616161;line-height:1.8">
             当前已排除：{{ excluded.map(projectLabel).join('、') }}
           </p>
         </div>

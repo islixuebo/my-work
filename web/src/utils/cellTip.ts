@@ -8,7 +8,7 @@ let hideTimer: ReturnType<typeof setTimeout> | null = null
 
 function buildTip() {
   tip = document.createElement('div')
-  tip.style.cssText = 'position:fixed;z-index:9999;background:#fff;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.15);padding:8px 10px;font-size:13px;color:#1f2329;max-width:520px;display:none;line-height:1.6;white-space:pre-wrap;word-break:break-all;max-height:300px;overflow:auto'
+  tip.style.cssText = 'position:fixed;z-index:9999;background:#FFFFFF;border:1px solid #D1D1D1;border-radius:8px;box-shadow:0 8px 16px rgba(0,0,0,.14),0 0 2px rgba(0,0,0,.12);padding:8px 10px;font-size:13px;color:#242424;max-width:520px;display:none;line-height:1.6;white-space:pre-wrap;word-break:break-all;max-height:300px;overflow:auto'
   tip.addEventListener('mouseenter', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null } })
   tip.addEventListener('mouseleave', hide)
   document.body.appendChild(tip)
@@ -16,7 +16,7 @@ function buildTip() {
 
 function buildToast() {
   toast = document.createElement('div')
-  toast.style.cssText = 'position:fixed;z-index:10000;left:50%;bottom:36px;transform:translateX(-50%);background:#1f2329;color:#fff;border-radius:8px;padding:8px 16px;font-size:13px;display:none;box-shadow:0 4px 16px rgba(0,0,0,.2)'
+  toast.style.cssText = 'position:fixed;z-index:10000;left:50%;bottom:36px;transform:translateX(-50%);background:#242424;color:#FFFFFF;border-radius:8px;padding:8px 16px;font-size:13px;display:none;box-shadow:0 8px 16px rgba(0,0,0,.14),0 0 2px rgba(0,0,0,.12)'
   document.body.appendChild(toast)
 }
 

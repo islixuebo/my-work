@@ -78,12 +78,12 @@ type issueFields struct {
 	Reporter struct {
 		DisplayName string `json:"displayName"`
 	} `json:"reporter"`
-	Duedate string          `json:"duedate"`
-	DeliveryDate string     `json:"customfield_10300"` // 交付日（SDCDN 数字化需求）
-	Parent  json.RawMessage `json:"parent"`            // 子任务的父任务
-	Epic    json.RawMessage `json:"customfield_10107"`
-	Sprint  json.RawMessage `json:"customfield_10108"`
-	System  json.RawMessage `json:"customfield_10348"`
+	Duedate      string          `json:"duedate"`
+	DeliveryDate string          `json:"customfield_10300"` // 交付日（SDCDN 数字化需求）
+	Parent       json.RawMessage `json:"parent"`            // 子任务的父任务
+	Epic         json.RawMessage `json:"customfield_10107"`
+	Sprint       json.RawMessage `json:"customfield_10108"`
+	System       json.RawMessage `json:"customfield_10348"`
 }
 
 // parentKeyOf 提取父任务 key（{"id":"...","key":"XXX-1",...}）。
@@ -91,7 +91,9 @@ func parentKeyOf(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}
-	var obj struct{ Key string `json:"key"` }
+	var obj struct {
+		Key string `json:"key"`
+	}
 	if err := json.Unmarshal(raw, &obj); err == nil {
 		return obj.Key
 	}
@@ -103,7 +105,9 @@ func epicKeyOf(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}
-	var obj struct{ Key string `json:"key"` }
+	var obj struct {
+		Key string `json:"key"`
+	}
 	if err := json.Unmarshal(raw, &obj); err == nil && obj.Key != "" {
 		return obj.Key
 	}
@@ -119,7 +123,9 @@ func systemOf(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}
-	var obj struct{ Value string `json:"value"` }
+	var obj struct {
+		Value string `json:"value"`
+	}
 	if err := json.Unmarshal(raw, &obj); err == nil {
 		return obj.Value
 	}
@@ -309,7 +315,7 @@ func (c *Client) searchJQL(jql string) ([]Issue, error) {
 		q.Set("startAt", fmt.Sprint(start))
 		q.Set("maxResults", "100")
 		q.Set("fields", "*all") // 请求全部字段，大表存原始 JSON
-		b, err := c.do("/rest/api/2/search", q)
+		b, err := c.doBulk("/rest/api/2/search", q)
 		if err != nil {
 			return nil, err
 		}
