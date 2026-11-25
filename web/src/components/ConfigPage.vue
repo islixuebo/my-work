@@ -316,7 +316,8 @@ const btnTest = 'padding:5px 14px;border:1px solid #0F6CBD;background:#FFFFFF;co
 const btnSave = 'padding:5px 14px;border:none;background:#0F6CBD;color:#FFFFFF;border-radius:4px;cursor:pointer;font-size:12px'
 
 // —— SINE 访问统计凭证配置 ——
-const sineForm = ref({ baseUrl: '', loginPath: '/sine/manager/api/auth/login', username: '', password: '', token: '' })
+const SINE_DEFAULT_BASE_URL = 'https://idisplayvision.tcl.com'
+const sineForm = ref({ baseUrl: SINE_DEFAULT_BASE_URL, loginPath: '/sine/manager/api/auth/login', username: '', password: '', token: '' })
 const sineConfigured = ref(false)
 const sineMasked = ref({ password: '', token: '' })
 const sineMsg = ref('')
@@ -325,22 +326,25 @@ const sineBusy = ref(false)
 async function loadSineConfig() {
   try {
     const cfg = await apiClient.getSineConfig()
-    sineForm.value.baseUrl = cfg.baseUrl
+    sineForm.value.baseUrl = cfg.baseUrl || SINE_DEFAULT_BASE_URL
     sineForm.value.loginPath = cfg.loginPath || '/sine/manager/api/auth/login'
     sineForm.value.username = cfg.username
     sineConfigured.value = cfg.configured
     sineMasked.value = { password: cfg.passwordMasked, token: cfg.tokenMasked }
   } catch { /* ignore */ }
 }
+async function saveSineSilent() {
+  return apiClient.updateSineConfig({
+    baseUrl: sineForm.value.baseUrl, loginPath: sineForm.value.loginPath,
+    username: sineForm.value.username, password: sineForm.value.password, token: sineForm.value.token
+  })
+}
 async function saveSineConfig() {
   sineMsg.value = ''
   if (!sineForm.value.baseUrl.trim()) { setSineMsg('服务地址不能为空', 'err'); return }
   sineBusy.value = true
   try {
-    const r = await apiClient.updateSineConfig({
-      baseUrl: sineForm.value.baseUrl, loginPath: sineForm.value.loginPath,
-      username: sineForm.value.username, password: sineForm.value.password, token: sineForm.value.token
-    })
+    const r = await saveSineSilent()
     sineConfigured.value = r.configured
     sineForm.value.password = ''
     sineForm.value.token = ''
@@ -351,9 +355,18 @@ async function saveSineConfig() {
 }
 async function testSineConfig() {
   sineMsg.value = ''
+  if (!sineForm.value.baseUrl.trim()) { setSineMsg('请先填写服务地址', 'err'); return }
   sineBusy.value = true
   try {
+    // 测试用当前表单凭证：先落库（密码留空保留原值），再测连接
+    const saved = await saveSineSilent()
+    sineConfigured.value = saved.configured
     const r = await apiClient.testSineConfig()
+    if (saved.configured) {
+      sineForm.value.password = ''
+      sineForm.value.token = ''
+      await loadSineConfig()
+    }
     if (r.ok) setSineMsg(`连接成功：${r.modules} 个模块 / ${r.subModules} 个子模块`, 'ok')
     else setSineMsg('连接失败：' + (r.error || '未知错误'), 'err')
   } catch (e: any) { setSineMsg('连接失败：' + e.message, 'err') }
