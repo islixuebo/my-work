@@ -72,19 +72,20 @@ type SprintCache struct {
 }
 
 type Store struct {
-	baselines  *mongo.Collection
-	focus      *mongo.Collection
-	jiraConfig *mongo.Collection
-	issueCache *mongo.Collection
-	meetings   *mongo.Collection
-	aiAccounts *mongo.Collection
-	aiPeople   *mongo.Collection
-	aiLinks    *mongo.Collection
-	aiUsages   *mongo.Collection
-	aiLogs     *mongo.Collection
-	releases   *mongo.Collection
-	users      *mongo.Collection
-	aiOutputs  *mongo.Collection
+	baselines   *mongo.Collection
+	focus       *mongo.Collection
+	jiraConfig  *mongo.Collection
+	issueCache  *mongo.Collection
+	meetings    *mongo.Collection
+	aiAccounts  *mongo.Collection
+	aiPeople    *mongo.Collection
+	aiLinks     *mongo.Collection
+	aiUsages    *mongo.Collection
+	aiLogs      *mongo.Collection
+	releases    *mongo.Collection
+	users       *mongo.Collection
+	aiOutputs   *mongo.Collection
+	credentials *mongo.Collection
 }
 
 func New(uri string) (*Store, error) {
@@ -98,19 +99,20 @@ func New(uri string) (*Store, error) {
 	}
 	db := cli.Database("personal_workbench")
 	s := &Store{
-		baselines:  db.Collection("baselines"),
-		focus:      db.Collection("focus_tasks"),
-		jiraConfig: db.Collection("app_config"),
-		issueCache: db.Collection("issue_cache"),
-		meetings:   db.Collection("meetings"),
-		aiAccounts: db.Collection("ai_accounts"),
-		aiPeople:   db.Collection("ai_people"),
-		aiLinks:    db.Collection("ai_links"),
-		aiUsages:   db.Collection("ai_usages"),
-		aiLogs:     db.Collection("ai_logs"),
-		releases:   db.Collection("releases"),
-		users:      db.Collection("users"),
-		aiOutputs:  db.Collection("ai_outputs"),
+		baselines:   db.Collection("baselines"),
+		focus:       db.Collection("focus_tasks"),
+		jiraConfig:  db.Collection("app_config"),
+		issueCache:  db.Collection("issue_cache"),
+		meetings:    db.Collection("meetings"),
+		aiAccounts:  db.Collection("ai_accounts"),
+		aiPeople:    db.Collection("ai_people"),
+		aiLinks:     db.Collection("ai_links"),
+		aiUsages:    db.Collection("ai_usages"),
+		aiLogs:      db.Collection("ai_logs"),
+		releases:    db.Collection("releases"),
+		users:       db.Collection("users"),
+		aiOutputs:   db.Collection("ai_outputs"),
+		credentials: db.Collection("credentials"),
 	}
 	_, _ = s.baselines.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{"sprintId", 1}, {"capturedAt", -1}},
@@ -128,6 +130,15 @@ func New(uri string) (*Store, error) {
 
 func (s *Store) SaveBaseline(ctx context.Context, b *Baseline) error {
 	_, err := s.baselines.InsertOne(ctx, b)
+	return err
+}
+
+// PruneBaselines 删除某 Sprint 在指定时间之前的历史基线（只保留最新一条）。
+func (s *Store) PruneBaselines(ctx context.Context, sprintID int, before time.Time) error {
+	_, err := s.baselines.DeleteMany(ctx, bson.M{
+		"sprintId":   sprintID,
+		"capturedAt": bson.M{"$lt": before},
+	})
 	return err
 }
 

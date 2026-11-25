@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo, Release, User, AIPrice, AIOutput } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo, Release, User, AIPrice, AIOutput, Credential, CredOptions, SineConfig, SineDashboard } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 let syncInFlight: Promise<{ ok: boolean; updated: number; full: boolean }> | null = null
@@ -94,6 +94,8 @@ export const apiClient = {
   getIssues: (id: number) => get<Issue[]>(`/api/sprints/${id}/issues`),
   getRequirements: () => get<Issue[]>('/api/requirements'),
   getDigitalProjects: () => get<Issue[]>('/api/digital-projects'),
+  getDigitalProjectVersions: () => get<{ id: string; name: string; description?: string; archived?: boolean; released?: boolean; releaseDate?: string }[]>('/api/digital-projects/versions'),
+  getDigitalProjectVersionIssues: (version: string) => get<Issue[]>(`/api/digital-projects/version-issues?version=${encodeURIComponent(version)}`),
   getIssue: (key: string) => get<any>(`/api/issues/${encodeURIComponent(key)}`),
   getTransitions: (key: string) => get<TransitionInfo[]>(`/api/issues/${encodeURIComponent(key)}/transitions`),
   getJiraPriorities: () => get<{ id: string; name: string }[]>('/api/jira/priorities'),
@@ -107,6 +109,19 @@ export const apiClient = {
     const data = await parseJSON<any>(r)
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { ok: boolean; issue: Issue | null; message?: string }
+  },
+  createIssue: async (body: {
+    project: string; type: string; summary: string; assignee: string; priority: string
+    duedate: string; deliveryDate: string; epicKey: string; system: string; description: string
+  }) => {
+    const r = await authFetch('/api/issues', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const data = await parseJSON<any>(r)
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as { ok: boolean; key?: string; message?: string; error?: string }
   },
   getMyIssues: () => get<{ user: string; issues: Issue[]; projects: Record<string, string> }>('/api/my-issues'),
   getBaseline: (id: number) => get<any>(`/api/sprints/${id}/baseline`),
@@ -260,6 +275,16 @@ export const apiClient = {
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
     return data as { minutes?: string; error?: string; message?: string }
   },
+  extractMeeting: async (text: string, image = '') => {
+    const r = await authFetch('/api/meetings/extract-ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, image })
+    })
+    const data = await parseJSON<any>(r)
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as { ok?: boolean; meeting?: { title: string; metAt: string; attendees: string; notes: string }; error?: string }
+  },
 
   getIssueMeetings: (key: string) => get<Meeting[]>(`/api/issues/${encodeURIComponent(key)}/meetings`),
   linkIssueMeeting: async (key: string, meetingId: string) => {
@@ -297,6 +322,46 @@ export const apiClient = {
   publishRelease: (body: { project: string; version: string; issueKeys: string[] }) =>
     send<{ ok: boolean; error?: string; keys?: string[]; failed?: string[]; version?: string; count?: number }>('/api/releases', 'POST', body),
   listReleases: (project: string, limit = 10) => get<{ records: Release[] }>(`/api/releases?project=${encodeURIComponent(project)}&limit=${limit}`),
+  listCredentials: () => get<Credential[]>('/api/credentials'),
+  createCredential: (body: { username: string; password: string; secret: string; category: string; accountType: string; account: string; note: string }) =>
+    send<Credential>('/api/credentials', 'POST', body),
+  updateCredential: (id: string, body: { username: string; password: string; secret: string; category: string; accountType: string; account: string; note: string }) =>
+    send<Credential>(`/api/credentials/${encodeURIComponent(id)}`, 'PUT', body),
+  deleteCredential: (id: string) => send<{ ok: boolean }>(`/api/credentials/${encodeURIComponent(id)}`, 'DELETE'),
+  decryptCredential: async (id: string, token: string) => {
+    const r = await authFetch(`/api/credentials/${encodeURIComponent(id)}/decrypt`, {
+      method: 'POST', headers: { 'X-Unlock-Token': token }
+    })
+    const data = await parseJSON<any>(r)
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as { password: string; secret: string }
+  },
+  uploadCredAttachment: async (id: string, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    const r = await authFetch(`/api/credentials/${encodeURIComponent(id)}/attachments`, { method: 'POST', body: fd })
+    const data = await parseJSON<any>(r)
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+    return data as Credential
+  },
+  deleteCredAttachment: (id: string, aid: string) =>
+    send<Credential>(`/api/credentials/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`, 'DELETE'),
+  downloadCredAttachment: async (id: string, aid: string, name: string) => {
+    const r = await authFetch(`/api/credentials/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}/download`)
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    const blob = await r.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = name
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  },
+  getCredOptions: () => get<CredOptions>('/api/cred-options'),
+  saveCredOptions: (o: CredOptions) => send<{ ok: boolean }>('/api/cred-options', 'PUT', o),
+
   listUsers: () => get<User[]>('/api/users'),
   createUser: (body: { username: string; displayName: string; source: string; domain: string; email: string; dept: string; role: string; enabled: boolean; note: string; password: string }) =>
     send<User>('/api/users', 'POST', body),
@@ -324,5 +389,13 @@ export const apiClient = {
   },
   saveAIOutput: (body: { feature: string; title: string; content: string; model?: string; refType?: string; refId?: string }) =>
     send<AIOutput>('/api/ai/outputs', 'POST', body),
-  deleteAIOutput: (id: string) => send<{ ok: boolean }>(`/api/ai/outputs/${encodeURIComponent(id)}`, 'DELETE')
+  deleteAIOutput: (id: string) => send<{ ok: boolean }>(`/api/ai/outputs/${encodeURIComponent(id)}`, 'DELETE'),
+
+  getSineConfig: () => get<SineConfig>('/api/sine/config'),
+  updateSineConfig: (body: { baseUrl: string; loginPath?: string; username: string; password?: string; token?: string }) =>
+    send<SineConfig>('/api/sine/config', 'PUT', body),
+  testSineConfig: () => send<{ ok: boolean; modules?: number; subModules?: number; error?: string }>('/api/sine/config/test', 'POST'),
+  refreshSineStats: (timeRange: string) =>
+    send<SineDashboard>(`/api/sine/refresh?timeRange=${encodeURIComponent(timeRange)}`, 'POST'),
+  getSineStats: () => get<SineDashboard & { not_refreshed?: boolean }>('/api/sine/access-stats')
 }

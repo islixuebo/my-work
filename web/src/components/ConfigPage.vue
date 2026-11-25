@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, inject, onMounted, computed } from 'vue'
 import { apiClient } from '../api/client'
-import type { JiraConfig, RelatedProject, AIBalanceInfo, AICallLog, AIPrice, AIOutput } from '../types'
+import type { JiraConfig, RelatedProject, AIBalanceInfo, AICallLog, AIPrice, AIOutput, CredOptions } from '../types'
 import MultiSelect from './MultiSelect.vue'
 
 const props = defineProps<{ config: JiraConfig | null }>()
@@ -134,6 +134,8 @@ onMounted(async () => {
   } catch { /* ignore */ }
   try { projectNames.value = (await apiClient.getProjectList()).projects } catch { /* ignore */ }
   try { excluded.value = (await apiClient.getExcludedProjects()).projects } catch { /* ignore */ }
+  await loadSineConfig()
+  await loadCredOpts()
 })
 
 // —— 项目排除配置 ——
@@ -313,15 +315,106 @@ const input = 'display:block;width:100%;margin-top:6px;padding:8px 10px;border:1
 const btnTest = 'padding:5px 14px;border:1px solid #0F6CBD;background:#FFFFFF;color:#0F6CBD;border-radius:4px;cursor:pointer;font-size:12px'
 const btnSave = 'padding:5px 14px;border:none;background:#0F6CBD;color:#FFFFFF;border-radius:4px;cursor:pointer;font-size:12px'
 
+// —— SINE 访问统计凭证配置 ——
+const sineForm = ref({ baseUrl: '', loginPath: '/sine/manager/api/auth/login', username: '', password: '', token: '' })
+const sineConfigured = ref(false)
+const sineMasked = ref({ password: '', token: '' })
+const sineMsg = ref('')
+const sineMsgType = ref<'ok' | 'err'>('ok')
+const sineBusy = ref(false)
+async function loadSineConfig() {
+  try {
+    const cfg = await apiClient.getSineConfig()
+    sineForm.value.baseUrl = cfg.baseUrl
+    sineForm.value.loginPath = cfg.loginPath || '/sine/manager/api/auth/login'
+    sineForm.value.username = cfg.username
+    sineConfigured.value = cfg.configured
+    sineMasked.value = { password: cfg.passwordMasked, token: cfg.tokenMasked }
+  } catch { /* ignore */ }
+}
+async function saveSineConfig() {
+  sineMsg.value = ''
+  if (!sineForm.value.baseUrl.trim()) { setSineMsg('服务地址不能为空', 'err'); return }
+  sineBusy.value = true
+  try {
+    const r = await apiClient.updateSineConfig({
+      baseUrl: sineForm.value.baseUrl, loginPath: sineForm.value.loginPath,
+      username: sineForm.value.username, password: sineForm.value.password, token: sineForm.value.token
+    })
+    sineConfigured.value = r.configured
+    sineForm.value.password = ''
+    sineForm.value.token = ''
+    await loadSineConfig()
+    setSineMsg('已保存，凭证已加密存储', 'ok')
+  } catch (e: any) { setSineMsg('保存失败：' + e.message, 'err') }
+  finally { sineBusy.value = false }
+}
+async function testSineConfig() {
+  sineMsg.value = ''
+  sineBusy.value = true
+  try {
+    const r = await apiClient.testSineConfig()
+    if (r.ok) setSineMsg(`连接成功：${r.modules} 个模块 / ${r.subModules} 个子模块`, 'ok')
+    else setSineMsg('连接失败：' + (r.error || '未知错误'), 'err')
+  } catch (e: any) { setSineMsg('连接失败：' + e.message, 'err') }
+  finally { sineBusy.value = false }
+}
+function setSineMsg(text: string, type: 'ok' | 'err') {
+  sineMsg.value = text
+  sineMsgType.value = type
+}
+
 // —— Tab 页签 ——
-type TabKey = 'jira' | 'ai' | 'related' | 'exclude'
+type TabKey = 'jira' | 'ai' | 'related' | 'exclude' | 'credopts' | 'sine'
 const activeTab = ref<TabKey>('jira')
 const tabs: { key: TabKey; label: string; ok: () => boolean }[] = [
   { key: 'jira', label: 'JIRA 数据源', ok: () => !!props.config?.configured },
   { key: 'ai', label: 'DeepSeek AI', ok: () => aiConfigured.value },
+  { key: 'sine', label: 'SINE 访问统计', ok: () => sineConfigured.value },
   { key: 'related', label: '与我相关', ok: () => related.value.length > 0 },
   { key: 'exclude', label: '项目排除', ok: () => excluded.value.length > 0 },
+  { key: 'credopts', label: '账号字段选项', ok: () => credOptLoaded.value },
 ]
+
+// —— 账号密码管理的字段选项字典 ——
+const credOpts = ref<CredOptions>({ categories: [], accountTypes: [] })
+const credOptLoaded = ref(false)
+const credOptMsg = ref('')
+const credOptMsgType = ref<'ok' | 'err'>('ok')
+const credOptBusy = ref(false)
+const credOptFields = [
+  { key: 'categories' as const, label: '归属（个人/公司等）' },
+  { key: 'accountTypes' as const, label: '账号类型（邮箱/数据库/系统/其他等）' },
+]
+async function loadCredOpts() {
+  try {
+    credOpts.value = await apiClient.getCredOptions()
+    credOptLoaded.value = true
+  } catch { /* ignore */ }
+}
+function parseLines(s: string): string[] {
+  return s.split(/[\n,，]/).map(x => x.trim()).filter(Boolean)
+}
+function optLines(key: keyof CredOptions): string {
+  return (credOpts.value[key] || []).join('\n')
+}
+function setOptLines(key: keyof CredOptions, text: string) {
+  credOpts.value[key] = parseLines(text)
+}
+async function saveCredOpts() {
+  credOptBusy.value = true
+  credOptMsg.value = ''
+  try {
+    await apiClient.saveCredOptions(credOpts.value)
+    credOptMsg.value = '已保存，账号密码管理页的字段候选项已更新'
+    credOptMsgType.value = 'ok'
+  } catch (e: any) {
+    credOptMsg.value = '保存失败：' + e.message
+    credOptMsgType.value = 'err'
+  } finally {
+    credOptBusy.value = false
+  }
+}
 function tabBtn(t: (typeof tabs)[number]) {
   const active = activeTab.value === t.key
   return {
@@ -394,6 +487,45 @@ function msgStyle(type: 'ok' | 'err') {
           <button :disabled="busy" @click="save" :style="btnSave">保存</button>
         </div>
         <p v-if="msg" :style="msgStyle(msgType)">{{ msg }}</p>
+      </section>
+
+      <!-- SINE 访问统计配置 -->
+      <section v-else-if="activeTab==='sine'">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+          <h3 :style="cardTitle">SINE 访问统计</h3>
+          <span :style="badge(sineConfigured)">{{ sineConfigured ? '已配置' : '未配置' }}</span>
+        </div>
+        <p :style="cardDesc">
+          凭证加密存储于本地；配置后到「SINE 访问统计」页点「刷新数据」拉取。密码/Token 留空表示保留原值。
+        </p>
+        <div style="display:flex;flex-direction:column;gap:14px;margin-top:14px;max-width:560px">
+          <label :style="field">
+            服务地址
+            <input v-model="sineForm.baseUrl" placeholder="http://10.x.x.x:8080" :style="input" />
+          </label>
+          <label :style="field">
+            登录接口路径
+            <input v-model="sineForm.loginPath" :style="input" />
+          </label>
+          <label :style="field">
+            登录账号
+            <input v-model="sineForm.username" :style="input" />
+          </label>
+          <label :style="field">
+            密码 <span v-if="sineMasked.password" style="color:#BDBDBD">（当前：{{ sineMasked.password }}）</span>
+            <input v-model="sineForm.password" type="password" placeholder="留空保留原值" :style="input" />
+          </label>
+          <label :style="field">
+            Token（可选，抓包获取；填了则优先使用，跳过登录）
+            <span v-if="sineMasked.token" style="color:#BDBDBD">当前：{{ sineMasked.token }}</span>
+            <input v-model="sineForm.token" type="password" placeholder="留空保留原值" :style="input" />
+          </label>
+        </div>
+        <div style="margin-top:20px;display:flex;gap:10px">
+          <button :disabled="sineBusy" @click="testSineConfig" :style="btnTest">测试连接</button>
+          <button :disabled="sineBusy" @click="saveSineConfig" :style="btnSave">保存</button>
+        </div>
+        <p v-if="sineMsg" :style="msgStyle(sineMsgType)">{{ sineMsg }}</p>
       </section>
 
       <!-- DeepSeek AI 配置 -->
@@ -614,7 +746,7 @@ function msgStyle(type: 'ok' | 'err') {
       </section>
 
       <!-- 项目排除 -->
-      <section v-else>
+      <section v-else-if="activeTab==='exclude'">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
           <h3 :style="cardTitle">项目排除</h3>
           <span :style="badge(excluded.length > 0)">{{ excluded.length ? `已排除 ${excluded.length} 个项目` : '未排除任何项目' }}</span>
@@ -637,6 +769,27 @@ function msgStyle(type: 'ok' | 'err') {
           <button :disabled="excludeBusy" @click="saveExcluded" :style="btnSave">保存</button>
         </div>
         <p v-if="excludeMsg" :style="msgStyle(excludeMsgType)">{{ excludeMsg }}</p>
+      </section>
+
+      <!-- 账号字段选项 -->
+      <section v-else>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+          <h3 :style="cardTitle">账号字段选项</h3>
+        </div>
+        <p :style="cardDesc">
+          维护「账号密码管理」页各字段的候选项（每行一个）。填写后，新增/编辑账号时可从下拉快速选择，也可直接输入其他值。
+        </p>
+        <div style="margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:720px">
+          <label v-for="f in credOptFields" :key="f.key" style="font-size:12px;color:#616161">
+            {{ f.label }}
+            <textarea :value="optLines(f.key)" @input="setOptLines(f.key, ($event.target as HTMLTextAreaElement).value)"
+              rows="4" placeholder="每行一个" :style="{width:'100%',marginTop:6,padding:'8px 10px',border:'1px solid #D1D1D1',borderRadius:4,fontSize:12,resize:'vertical',boxSizing:'border-box'}" />
+          </label>
+        </div>
+        <div style="margin-top:20px">
+          <button :disabled="credOptBusy" @click="saveCredOpts" :style="btnSave">{{ credOptBusy ? '保存中…' : '保存' }}</button>
+        </div>
+        <p v-if="credOptMsg" :style="msgStyle(credOptMsgType)">{{ credOptMsg }}</p>
       </section>
     </div>
   </div>

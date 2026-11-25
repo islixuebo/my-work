@@ -241,6 +241,21 @@ func (c *Client) UpdateFields(key string, fields map[string]any) error {
 	return err
 }
 
+// CreateIssue 在 JIRA 创建问题，返回新问题的 key。
+func (c *Client) CreateIssue(fields map[string]any) (string, error) {
+	b, err := c.doJSON(http.MethodPost, "/rest/api/2/issue", map[string]any{"fields": fields})
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(b, &result); err != nil || result.Key == "" {
+		return "", fmt.Errorf("解析创建结果失败: %v", err)
+	}
+	return result.Key, nil
+}
+
 // ListPriorities JIRA 全局优先级列表（编辑下拉用）。
 func (c *Client) ListPriorities() ([]Priority, error) {
 	b, err := c.do("/rest/api/2/priority", url.Values{})
@@ -262,8 +277,12 @@ type Priority struct {
 
 // JiraVersion 是项目版本（fixVersions 用 ID 回写）。
 type JiraVersion struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Archived    bool   `json:"archived,omitempty"`
+	Released    bool   `json:"released,omitempty"`
+	ReleaseDate string `json:"releaseDate,omitempty"`
 }
 
 // ListVersions 返回项目已有版本列表。

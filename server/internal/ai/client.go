@@ -18,7 +18,21 @@ const (
 
 type Message struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content string `json:"content,omitempty"`
+	// Parts 非空时序列化为多模态 content 数组（文本 + 图片），优先于 Content。
+	Parts []any `json:"-"`
+}
+
+// MarshalJSON 兼容纯文本与多模态两种消息格式。
+func (m Message) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		Role    string `json:"role"`
+		Content any    `json:"content"`
+	}
+	if len(m.Parts) > 0 {
+		return json.Marshal(wire{Role: m.Role, Content: m.Parts})
+	}
+	return json.Marshal(wire{Role: m.Role, Content: m.Content})
 }
 
 // Usage 是一次模型调用返回的 token 用量。

@@ -40,6 +40,8 @@ export interface MovedIssue {
   key: string
   summary: string
   type: string
+  status: string
+  statusCategory: string
   parentKey?: string
   epicKey?: string
   fromSprint: number
@@ -237,6 +239,32 @@ export interface AIUnlockResult {
   expiresAt: string
 }
 
+export interface CredAttachment {
+  id: string
+  name: string
+  size: number
+  uploadedAt: string
+}
+
+export interface Credential {
+  id: string
+  username: string
+  passwordSet: boolean
+  secretSet: boolean
+  category: string
+  accountType: string
+  account: string
+  note: string
+  attachments: CredAttachment[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CredOptions {
+  categories: string[]
+  accountTypes: string[]
+}
+
 export interface AIPrice {
   input: number
   cachedInput: number
@@ -268,4 +296,120 @@ export interface User {
   passwordSet: boolean
   createdAt: string
   updatedAt: string
+}
+
+// —— SINE 访问统计 ——
+
+export interface SineConfig {
+  baseUrl: string
+  loginPath: string
+  username: string
+  passwordMasked: string
+  tokenMasked: string
+  configured: boolean
+  updatedAt: string
+}
+
+export interface SineNameValue {
+  name: string
+  value: number
+  share: number
+}
+
+export interface SineKPI {
+  totalVisits: number
+  activeUsers: number
+  roomCount: number
+  featureCount: number
+  queryPct: number
+  universalCount: number
+  conclusion: string
+}
+
+export interface SineRoom {
+  name: string
+  bold: boolean
+  users: number
+  visits: number
+  share: number
+  avg: number
+  avgExTop1: number
+  subModuleCount: number
+  topSub: string
+  topVisits: number
+  topSubShare: number
+  topUser: string
+  topUserVisits: number
+  topUserShare: number
+  editPct: number
+  modules: SineNameValue[]
+  topSubs: SineNameValue[]
+  topUsers: SineNameValue[]
+}
+
+export interface SineFeature {
+  key: string
+  module: string
+  label: string
+  visits: number
+  share: number
+  users: number
+  roomCount: number
+  hhi: number
+  topRoom: string
+  topRoomShare: number
+  topUser: string
+  topUserShare: number
+  queryPct: number
+  editPct: number
+  mainOp: string
+  kind: '通用型' | '混合型' | '专用型'
+}
+
+export interface SineMatrixFeature {
+  key: string
+  label: string
+  module: string
+}
+
+export interface SineMatrix {
+  rooms: string[]
+  features: SineMatrixFeature[]
+  cells: number[][]
+  max: number
+}
+
+export interface SineOpCategory {
+  name: string
+  visits: number
+  share: number
+}
+
+export interface SineEditRate {
+  name: string
+  editPct: number
+  visits: number
+}
+
+export interface SineRisk {
+  level: 'high' | 'mid' | 'low' | 'info'
+  title: string
+  detail: string
+}
+
+export interface SineDashboard {
+  generatedAt: string
+  timeRange: string
+  kpi: SineKPI
+  rooms: SineRoom[]
+  features: SineFeature[]
+  matrix: SineMatrix
+  readWrite: {
+    categories: SineOpCategory[]
+    featureEditTop: SineEditRate[]
+    roomEditTop: SineEditRate[]
+  }
+  risks: SineRisk[]
+  opCategories: SineOpCategory[]
+  meta: { rawModules: number; rawSubModules: number; detailRows: number; unknownUsers: number }
 }

@@ -67,11 +67,16 @@ async function load() {
 }
 
 async function genBaseline() {
-  if (selectedId.value == null) return
+  if (selectedId.value == null || genBusy.value) return
+  if (hasBaseline.value && !window.confirm('当前 Sprint 已有基线，重新生成会替换为最新基线（旧基线不再保留），确认继续？')) return
   genBusy.value = true
   error.value = ''
   try {
     await apiClient.createBaseline(selectedId.value)
+    report.value = ''
+    reportMsg.value = ''
+    risk.value = ''
+    riskMsg.value = ''
     await load()
   } catch (e: any) {
     error.value = '生成基线失败：' + e.message
@@ -216,6 +221,8 @@ const groups = computed<Grp[]>(() => {
 function keyOf(it: Issue | MovedIssue): string { return it.key }
 function summaryOf(it: Issue | MovedIssue): string { return it.summary }
 function typeOf(it: Issue | MovedIssue): string { return (it as Issue).type || '' }
+function statusOf(it: Issue | MovedIssue): string { return (it as Issue).status || '-' }
+function statusCategoryOf(it: Issue | MovedIssue): string { return (it as Issue).statusCategory || '' }
 function assigneeOf(it: Issue | MovedIssue): string { return (it as Issue).assignee || '-' }
 function dueOf(it: Issue | MovedIssue): string { return (it as Issue).duedate || '-' }
 function movedOf(it: Issue | MovedIssue): string {
@@ -243,6 +250,7 @@ const focusColumns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'summary', t: '标题', w: 0 },
   { k: 'type', t: '类型', w: 90 },
+  { k: 'status', t: '状态', w: 130 },
   { k: 'assignee', t: '经办人', w: 110 },
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'ops', t: '操作', w: 90 },
@@ -251,13 +259,14 @@ const groupColumns = [
   { k: 'key', t: 'Key', w: 110 },
   { k: 'summary', t: '标题', w: 0 },
   { k: 'type', t: '类型', w: 90 },
+  { k: 'status', t: '状态', w: 130 },
   { k: 'assignee', t: '经办人', w: 110 },
   { k: 'duedate', t: '截止日', w: 110 },
   { k: 'moved', t: '移动', w: 120 },
   { k: 'ops', t: '操作', w: 90 },
 ]
 
-// 编辑任务（MovedIssue 缺状态字段时用空值，弹窗只提交有变化的字段）
+// 编辑任务（弹窗只提交有变化的字段）
 const editing = ref<Issue | null>(null)
 function openEdit(it: Issue | MovedIssue) {
   const i = it as Issue
@@ -375,6 +384,9 @@ async function onEdited(updated: Issue | null) {
             </td>
             <td :title="row.it.summary" :style="{padding:'8px 10px', fontWeight: row.it.type==='Epic' ? 600 : 400}">{{ row.it.summary }}</td>
             <td :title="row.it.type" style="padding:8px 10px;white-space:nowrap">{{ row.it.type }}</td>
+            <td :title="row.it.status || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+              <span :style="{color: row.it.statusCategory === 'done' ? '#0E700E' : '#242424'}">{{ row.it.status || '-' }}</span>
+            </td>
             <td :title="row.it.assignee || '-'" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ row.it.assignee || '-' }}</td>
             <td :title="row.it.duedate || '-'" style="padding:8px 10px;white-space:nowrap">{{ row.it.duedate || '-' }}</td>
             <td style="padding:8px 10px;text-align:center;white-space:nowrap">
@@ -407,6 +419,9 @@ async function onEdited(updated: Issue | null) {
             </td>
             <td :title="summaryOf(row.it)" :style="{padding:'8px 10px', fontWeight: typeOf(row.it)==='Epic' ? 600 : 400}">{{ summaryOf(row.it) }}</td>
             <td :title="typeOf(row.it)" style="padding:8px 10px;white-space:nowrap">{{ typeOf(row.it) }}</td>
+            <td :title="statusOf(row.it)" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+              <span :style="{color: statusCategoryOf(row.it) === 'done' ? '#0E700E' : '#242424'}">{{ statusOf(row.it) }}</span>
+            </td>
             <td :title="assigneeOf(row.it)" style="padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ assigneeOf(row.it) }}</td>
             <td :title="dueOf(row.it)" style="padding:8px 10px;white-space:nowrap">{{ dueOf(row.it) }}</td>
             <td :title="movedOf(row.it) || ''" style="padding:8px 10px;white-space:nowrap"><span v-if="movedOf(row.it)" style="color:#BC4B00">{{ movedOf(row.it) }}</span></td>

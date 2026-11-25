@@ -10,7 +10,9 @@ import DigitalProjectsPage from './components/DigitalProjectsPage.vue'
 import RequirementsPage from './components/RequirementsPage.vue'
 import ConfigPage from './components/ConfigPage.vue'
 import MeetingPage from './components/MeetingPage.vue'
+import SineDashboardPage from './components/SineDashboardPage.vue'
 import AiAccountsPage from './components/AiAccountsPage.vue'
+import CredentialsPage from './components/CredentialsPage.vue'
 import UsersPage from './components/UsersPage.vue'
 import type { JiraConfig, User } from './types'
 import { apiClient, getToken, setToken, onUnauthorized } from './api/client'
@@ -24,6 +26,7 @@ const router = useRouter()
 // tab 由 URL 派生，刷新/前进后退都保持当前页面
 const tab = computed<TabKey>(() => tabFromPath(route.path))
 const pmOpen = ref(true) // 「项目管理」分组展开/收起
+const accountOpen = ref(true) // 「账号管理」分组展开/收起
 const config = ref<JiraConfig | null>(null)
 
 // 提供给子组件共享的配置状态与刷新函数
@@ -150,13 +153,30 @@ function menuBtn(active: boolean, indent = false) {
           :style="menuBtn(tab==='meeting')"
         >会议管理</button>
         <button
-          @click="goTab('users')"
-          :style="menuBtn(tab==='users')"
-        >用户管理</button>
+          @click="goTab('sine')"
+          :style="menuBtn(tab==='sine')"
+        >SINE 访问统计</button>
         <button
-          @click="goTab('aiaccounts')"
-          :style="menuBtn(tab==='aiaccounts')"
-        >AI账号管理</button>
+          @click="accountOpen = !accountOpen"
+          :style="{display:'flex',alignItems:'center',justifyContent:'space-between',width:'100%',textAlign:'left',padding:'10px 14px',border:'none',borderRadius:4,cursor:'pointer',fontSize:13,fontWeight:600,background:'transparent',color:'#242424'}"
+        >
+          <span>账号管理</span>
+          <span style="font-size:10px;color:#BDBDBD">{{ accountOpen ? '▾' : '▸' }}</span>
+        </button>
+        <template v-if="accountOpen">
+          <button
+            @click="goTab('users')"
+            :style="menuBtn(tab==='users', true)"
+          >用户管理</button>
+          <button
+            @click="goTab('aiaccounts')"
+            :style="menuBtn(tab==='aiaccounts', true)"
+          >AI账号管理</button>
+          <button
+            @click="goTab('credentials')"
+            :style="menuBtn(tab==='credentials', true)"
+          >账号密码管理</button>
+        </template>
         <button
           @click="goTab('config')"
           :style="menuBtn(tab==='config')"
@@ -169,8 +189,10 @@ function menuBtn(active: boolean, indent = false) {
         <DigitalProjectsPage v-else-if="tab==='digital'" />
         <RequirementsPage v-else-if="tab==='requirements'" />
         <MeetingPage v-else-if="tab==='meeting'" />
+        <SineDashboardPage v-else-if="tab==='sine'" />
         <UsersPage v-else-if="tab==='users'" />
         <AiAccountsPage v-else-if="tab==='aiaccounts'" />
+        <CredentialsPage v-else-if="tab==='credentials'" />
         <ConfigPage v-else :config="config" @saved="onSaved" />
       </main>
     </div>

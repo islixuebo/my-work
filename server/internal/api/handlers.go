@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -257,6 +258,10 @@ func (h *Handler) CreateBaseline(c *gin.Context) {
 	if err := h.st.SaveBaseline(context.Background(), b); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
+	}
+	// 同一 Sprint 只保留最新一条基线，避免重复点击导致历史无限堆积。
+	if err := h.st.PruneBaselines(context.Background(), id, b.CapturedAt); err != nil {
+		log.Printf("警告: 清理旧基线失败 sprint=%d: %v", id, err)
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "issueCount": len(docs)})
 }
@@ -994,6 +999,33 @@ func (h *Handler) listProjectIssues(c *gin.Context, project string) {
 	c.JSON(http.StatusOK, issueOut(docs))
 }
 
+// ListDigitalProjectVersions 返回 SDCDIGI 项目的全部 JIRA 版本（实时，含全量版本信息）。
+func (h *Handler) ListDigitalProjectVersions(c *gin.Context) {
+	versions, err := h.jc.ListVersions("SDCDIGI")
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "读取 JIRA 版本列表失败: " + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, versions)
+}
+
+// ListDigitalProjectVersionIssues 返回 SDCDIGI 指定版本下的全部任务（实时 JQL 查询）。
+func (h *Handler) ListDigitalProjectVersionIssues(c *gin.Context) {
+	version := strings.TrimSpace(c.Query("version"))
+	if version == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少 version 参数"})
+		return
+	}
+	escaped := strings.ReplaceAll(version, `"`, `\"`)
+	jql := fmt.Sprintf(`project = SDCDIGI AND fixVersion = "%s" ORDER BY key ASC`, escaped)
+	issues, err := h.jc.SearchIssues(jql)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "查询版本任务失败: " + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, issues)
+}
+
 // ListMyIssues 返回当前用户相关的全部任务（经办人或报告人，跨项目，读大表）。
 // 当前用户名实时查 /rest/api/2/myself；JIRA 不可达时降级用首次成功后缓存的 displayName。
 func (h *Handler) ListMyIssues(c *gin.Context) {
@@ -1278,6 +1310,87 @@ func (h *Handler) UpdateIssue(c *gin.Context) {
 	})
 }
 
+// CreateIssue 按 JIRA 字段要求创建任务，成功后写快照并自动关注。
+func (h *Handler) CreateIssue(c *gin.Context) {
+	var body struct {
+		Project      string `json:"project"`
+		Type         string `json:"type"`
+		Summary      string `json:"summary"`
+		Assignee     string `json:"assignee"`
+		Priority     string `json:"priority"`
+		Duedate      string `json:"duedate"`
+		DeliveryDate string `json:"deliveryDate"`
+		EpicKey      string `json:"epicKey"`
+		System       string `json:"system"`
+		Description  string `json:"description"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if body.Project == "" {
+		body.Project = "SDCDIGI"
+	}
+	if body.Type == "" {
+		body.Type = "任务"
+	}
+	if strings.TrimSpace(body.Summary) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "标题必填"})
+		return
+	}
+	fields := map[string]any{
+		"project":   map[string]string{"key": body.Project},
+		"issuetype": map[string]string{"name": body.Type},
+		"summary":   strings.TrimSpace(body.Summary),
+	}
+	if body.Assignee != "" {
+		name, err := h.jc.FindUserName(body.Assignee)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "经办人解析失败：" + err.Error()})
+			return
+		}
+		fields["assignee"] = map[string]string{"name": name}
+	}
+	if body.Priority != "" {
+		fields["priority"] = map[string]string{"name": body.Priority}
+	}
+	if body.Duedate != "" {
+		fields["duedate"] = body.Duedate
+	}
+	if body.Description != "" {
+		fields["description"] = body.Description
+	}
+	if body.EpicKey != "" {
+		fields["customfield_10107"] = body.EpicKey
+	}
+	if body.DeliveryDate != "" {
+		fields["customfield_10300"] = body.DeliveryDate
+	}
+	if body.System != "" {
+		fields["customfield_10348"] = map[string]string{"value": body.System}
+	}
+	key, err := h.jc.CreateIssue(fields)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	ctx := context.Background()
+	message := ""
+	if err := h.st.SetFocus(ctx, key, "新增任务自动关注"); err != nil {
+		message = "；自动关注失败：" + err.Error()
+	}
+	if issues, err := h.jc.IssuesByKeys([]string{key}); err == nil && len(issues) > 0 {
+		i := issues[0]
+		_ = h.st.UpsertIssues(ctx, []store.IssueDoc{{
+			Key: i.Key, Project: i.Project, Summary: i.Summary, Type: i.Type, Status: i.Status,
+			StatusCategory: i.StatusCategory, Priority: i.Priority, Assignee: i.Assignee, Reporter: i.Reporter,
+			Duedate: i.Duedate, DeliveryDate: i.DeliveryDate, ParentKey: i.ParentKey, EpicKey: i.EpicKey,
+			SprintID: i.SprintID, System: i.System, Version: i.Version, Raw: i.RawMap(),
+		}})
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "key": key, "message": "JIRA 已创建并自动关注" + message})
+}
+
 // GetRelatedConfig 返回「与我相关」配置；未配置时返回默认（SDCDIGI 需求未就绪）。
 func (h *Handler) GetRelatedConfig(c *gin.Context) {
 	projects, err := h.st.GetRelatedConfig(context.Background())
@@ -1417,6 +1530,46 @@ func (h *Handler) GenerateMeetingMinutes(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"minutes": minutes})
 }
 
+// ExtractMeetingAI 从会议通知/聊天文本中提取会议信息（不落库，前端确认后保存）。
+func (h *Handler) ExtractMeetingAI(c *gin.Context) {
+	var body struct {
+		Text  string `json:"text"`
+		Image string `json:"image"` // data:image/...;base64,... 可空
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if strings.TrimSpace(body.Text) == "" && body.Image == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请粘贴会议通知、上传文件或截图"})
+		return
+	}
+	if body.Image != "" {
+		if !strings.HasPrefix(body.Image, "data:image/") {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持图片文件"})
+			return
+		}
+		if len(body.Image) > 12<<20 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "图片过大（上限约 8MB），请压缩后重试"})
+			return
+		}
+	}
+	cli := h.aiClientOrRespond(c, "会议信息提取")
+	if cli == nil {
+		return
+	}
+	draft, err := cli.ExtractMeeting(context.Background(), body.Text, body.Image)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"error": err.Error()})
+		return
+	}
+	if draft.Title == "" && draft.MetAt == "" && draft.Attendees == "" && draft.Notes == "" {
+		c.JSON(http.StatusOK, gin.H{"error": "未能从文本中识别出会议信息，请补充更完整的内容"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "meeting": draft})
+}
+
 // ListIssueMeetings 返回关联了某 JIRA 任务的会议列表。
 func (h *Handler) ListIssueMeetings(c *gin.Context) {
 	ms, err := h.st.MeetingsByIssue(context.Background(), c.Param("key"))
@@ -1469,7 +1622,10 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.DELETE("/api/issues/:key/meetings/:id", h.UnlinkIssueMeeting)
 	r.GET("/api/jira/priorities", h.ListJiraPriorities)
 	r.PUT("/api/issues/:key", h.UpdateIssue)
+	r.POST("/api/issues", h.CreateIssue)
 	r.GET("/api/digital-projects", h.ListDigitalProjects)
+	r.GET("/api/digital-projects/versions", h.ListDigitalProjectVersions)
+	r.GET("/api/digital-projects/version-issues", h.ListDigitalProjectVersionIssues)
 	r.GET("/api/home/summary", h.HomeSummary)
 	r.GET("/api/sprints", h.ListSprints)
 	r.GET("/api/sprints/:id/issues", h.SprintIssues)
@@ -1506,6 +1662,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.GET("/api/meetings", h.ListMeetings)
 	r.POST("/api/meetings", h.CreateMeeting)
 	r.POST("/api/meetings/generate-minutes", h.GenerateMeetingMinutes)
+	r.POST("/api/meetings/extract-ai", h.ExtractMeetingAI)
 	r.GET("/api/meetings/:id", h.GetMeeting)
 	r.PUT("/api/meetings/:id", h.UpdateMeeting)
 	r.DELETE("/api/meetings/:id", h.DeleteMeeting)
@@ -1528,4 +1685,19 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/users", h.CreateUser)
 	r.PUT("/api/users/:id", h.UpdateUser)
 	r.DELETE("/api/users/:id", h.DeleteUser)
+	r.GET("/api/credentials", h.ListCredentials)
+	r.POST("/api/credentials", h.CreateCredential)
+	r.PUT("/api/credentials/:id", h.UpdateCredential)
+	r.DELETE("/api/credentials/:id", h.DeleteCredential)
+	r.POST("/api/credentials/:id/decrypt", h.DecryptCredentialPassword)
+	r.POST("/api/credentials/:id/attachments", h.UploadCredentialAttachment)
+	r.DELETE("/api/credentials/:id/attachments/:aid", h.DeleteCredentialAttachment)
+	r.GET("/api/credentials/:id/attachments/:aid/download", h.DownloadCredentialAttachment)
+	r.GET("/api/cred-options", h.GetCredOptions)
+	r.PUT("/api/cred-options", h.SaveCredOptions)
+	r.GET("/api/sine/config", h.GetSINEConfig)
+	r.PUT("/api/sine/config", h.PutSINEConfig)
+	r.POST("/api/sine/config/test", h.TestSINEConfig)
+	r.POST("/api/sine/refresh", h.RefreshSINEStats)
+	r.GET("/api/sine/access-stats", h.GetSINEStats)
 }

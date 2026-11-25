@@ -1,0 +1,15 @@
+# 浏览器测试快照/截图
+.playwright-cli/
+web/.playwright-cli/
+
+# 前端构建产物
+web/dist/
+
+# 运行时密钥与本地产物
+*.key
+*.log
+
+# 编辑器 / 系统
+.DS_Store
+.idea/
+.vscode/
