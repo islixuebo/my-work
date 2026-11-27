@@ -239,7 +239,81 @@ func (h *Handler) RefreshSINEStats(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "缓存快照失败: " + err.Error()})
 		return
 	}
+	// 每日原始记录落盘，供后续按时间粒度/自选区间重新聚合
+	dailyRecords := records
+	if timeRange != "today" {
+		dailyRecords, err = cli.FetchAll(ctx, token, "today")
+	}
+	if err == nil {
+		if dailyRaw, e := json.Marshal(dailyRecords); e == nil {
+			_ = h.st.SaveSINDailyRaw(ctx, now.Format("2006-01-02"), string(dailyRaw))
+		}
+	}
 	c.JSON(http.StatusOK, dashboard)
+}
+
+// GetSINEHistory 按日期区间重聚合每日落盘的原始记录。
+func (h *Handler) GetSINEHistory(c *gin.Context) {
+	start, end := strings.TrimSpace(c.Query("start")), strings.TrimSpace(c.Query("end"))
+	if _, err := time.Parse("2006-01-02", start); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "开始日期格式应为 YYYY-MM-DD"})
+		return
+	}
+	if _, err := time.Parse("2006-01-02", end); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "结束日期格式应为 YYYY-MM-DD"})
+		return
+	}
+	if start > end {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "开始日期不能晚于结束日期"})
+		return
+	}
+	ctx := context.Background()
+	docs, err := h.st.ListSINDailyRaw(ctx, start, end)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	var records []sine.RawRecord
+	for _, doc := range docs {
+		var day []sine.RawRecord
+		if e := json.Unmarshal([]byte(doc.JSON), &day); e == nil {
+			records = append(records, day...)
+		}
+	}
+	if len(records) == 0 {
+		c.JSON(http.StatusOK, gin.H{"not_refreshed": true})
+		return
+	}
+	deptMap, err := h.st.GetSINEDeptMap(ctx)
+	if err != nil {
+		deptMap = map[string]store.SINEDept{}
+	}
+	depts := make(map[string]sine.DeptInfo, len(deptMap))
+	for name, d := range deptMap {
+		depts[name] = sine.DeptInfo{Room: d.Room, Center: d.Center, Group: d.Group}
+	}
+	dashboard := sine.Aggregate(records, depts, start+"~"+end, nil)
+	dashboard.GeneratedAt = time.Now().Format("2006-01-02 15:04:05")
+	c.JSON(http.StatusOK, dashboard)
+}
+
+// SINEAIRisk 基于当前看板数据生成 AI 风险分析。
+func (h *Handler) SINEAIRisk(c *gin.Context) {
+	var dashboard sine.Dashboard
+	if err := c.ShouldBindJSON(&dashboard); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	cli := h.aiClientOrRespond(c, "SINE风险分析")
+	if cli == nil {
+		return
+	}
+	risks, err := cli.SineRiskAnalysis(context.Background(), &dashboard)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"risks": risks})
 }
 
 // GetSINEStats 读最近一次缓存快照；未刷新过时返回 not_refreshed。

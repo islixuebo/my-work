@@ -1700,4 +1700,6 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	r.POST("/api/sine/config/test", h.TestSINEConfig)
 	r.POST("/api/sine/refresh", h.RefreshSINEStats)
 	r.GET("/api/sine/access-stats", h.GetSINEStats)
+	r.GET("/api/sine/history", h.GetSINEHistory)
+	r.POST("/api/sine/ai-risk", h.SINEAIRisk)
 }

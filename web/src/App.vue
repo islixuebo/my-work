@@ -109,7 +109,7 @@ function menuBtn(active: boolean, indent = false) {
   <LoginPage v-if="!loggedIn" @logged="onLogged" />
   <div v-else style="height:100vh;display:flex;flex-direction:column;background:#F5F5F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#242424">
     <header style="background:#FFFFFF;border-bottom:1px solid #E0E0E0;padding:0 24px;display:flex;align-items:center;height:56px;flex-shrink:0">
-      <div style="font-size:18px;font-weight:600">个人工作台</div>
+      <div style="font-size:18px;font-weight:600">数字化运作管控 OPERA</div>
       <span v-if="config?.configured" style="margin-left:auto;color:#616161;font-size:11px;margin-right:16px">{{ config.baseUrl }}</span>
       <div style="display:flex;align-items:center;gap:10px">
         <span style="font-size:12px;color:#616161">{{ currentUser?.displayName || currentUser?.username }}</span>

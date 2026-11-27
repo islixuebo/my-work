@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"log"
+	"net/http"
 	"os"
+	"strings"
 
 	"jira-panel/internal/api"
 	"jira-panel/internal/config"
@@ -45,12 +47,20 @@ func main() {
 
 	r := gin.Default()
 	h.RegisterRoutes(r)
+	// 应用挂载在 /opera 下：在 Gin 路由匹配前把 /opera/api/* 重写为 /api/*，
+	// 否则 Gin 会先按原路径匹配路由（Use 中间件执行太晚）。
+	handler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.URL.Path, "/opera/api/") {
+			req.URL.Path = strings.TrimPrefix(req.URL.Path, "/opera")
+		}
+		r.ServeHTTP(w, req)
+	})
 	addr := os.Getenv("ADDR")
 	if addr == "" {
 		addr = ":8081"
 	}
 	log.Printf("listen %s", addr)
-	if err := r.Run(addr); err != nil {
+	if err := http.ListenAndServe(addr, handler); err != nil {
 		log.Fatal(err)
 	}
 }

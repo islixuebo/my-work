@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { apiClient } from '../api/client'
 import type { SineDashboard, SineRoom, SineFeature, SineMatrixFeature } from '../types'
 
@@ -13,6 +13,103 @@ const loading = ref(false)
 const refreshing = ref(false)
 const err = ref('')
 const notRefreshed = ref(false)
+
+// 时间粒度 / 自选区间（状态本地持久化）
+type Granularity = 'year' | 'half' | 'quarter' | 'month' | 'week' | 'day' | 'custom'
+const GRANULARITIES: { key: Granularity; label: string }[] = [
+  { key: 'year', label: '年' }, { key: 'half', label: '半年' }, { key: 'quarter', label: '季度' },
+  { key: 'month', label: '月' }, { key: 'week', label: '周' }, { key: 'day', label: '日' },
+]
+const TIME_VIEW_KEY = 'sine_time_view_v1'
+const historyErr = ref('')
+const aiRiskLoading = ref(false)
+const aiRiskErr = ref('')
+async function runAIRisk() {
+  if (!data.value) return
+  aiRiskLoading.value = true
+  aiRiskErr.value = ''
+  try {
+    const r = await apiClient.sineAIRisk(data.value)
+    if (r.error) { aiRiskErr.value = r.error; return }
+    data.value.risks = r.risks
+  } catch (e: any) { aiRiskErr.value = e.message }
+  finally { aiRiskLoading.value = false }
+}
+function loadTimeView(): { granularity: Granularity; start: string; end: string } {
+  try {
+    const raw = localStorage.getItem(TIME_VIEW_KEY)
+    if (raw) {
+      const s = JSON.parse(raw)
+      return { granularity: s.granularity || 'month', start: String(s.start || ''), end: String(s.end || '') }
+    }
+  } catch { /* ignore */ }
+  return { granularity: 'month', start: '', end: '' }
+}
+const savedTimeView = loadTimeView()
+const granularity = ref<Granularity>(savedTimeView.granularity)
+const customStart = ref(savedTimeView.start)
+const customEnd = ref(savedTimeView.end)
+watch([granularity, customStart, customEnd], () => {
+  try {
+    localStorage.setItem(TIME_VIEW_KEY, JSON.stringify({
+      granularity: granularity.value, start: customStart.value, end: customEnd.value
+    }))
+  } catch { /* ignore */ }
+})
+function ymd(dt: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`
+}
+function rangeFor(g: Granularity): { start: string; end: string } {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth()
+  const p = (n: number) => String(n).padStart(2, '0')
+  const lastDay = (year: number, month: number) => new Date(year, month, 0).getDate()
+  if (g === 'year') return { start: `${y}-01-01`, end: `${y}-12-31` }
+  if (g === 'half') {
+    const first = m < 6 ? 1 : 7, last = first + 5
+    return { start: `${y}-${p(first)}-01`, end: `${y}-${p(last)}-${lastDay(y, last)}` }
+  }
+  if (g === 'quarter') {
+    const first = Math.floor(m / 3) * 3 + 1, last = first + 2
+    return { start: `${y}-${p(first)}-01`, end: `${y}-${p(last)}-${lastDay(y, last)}` }
+  }
+  if (g === 'month') return { start: `${y}-${p(m + 1)}-01`, end: `${y}-${p(m + 1)}-${lastDay(y, m + 1)}` }
+  if (g === 'week') {
+    const d = new Date(y, m, now.getDate())
+    const offset = (d.getDay() + 6) % 7
+    const start = new Date(y, m, d.getDate() - offset)
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
+    return { start: ymd(start), end: ymd(end) }
+  }
+  return { start: ymd(now), end: ymd(now) }
+}
+async function loadHistory(start: string, end: string) {
+  loading.value = true
+  historyErr.value = ''
+  try {
+    const r = await apiClient.getSineHistory(start, end)
+    if (r.not_refreshed) {
+      notRefreshed.value = true
+      data.value = null
+      historyErr.value = '所选区间暂无每日快照数据（自每次刷新起按日积累）'
+    } else {
+      notRefreshed.value = false
+      data.value = r as SineDashboard
+    }
+  } catch (e: any) { historyErr.value = e.message }
+  finally { loading.value = false }
+}
+function applyGranularity(g: Granularity) {
+  granularity.value = g
+  const r = rangeFor(g)
+  loadHistory(r.start, r.end)
+}
+function applyCustomRange() {
+  if (!customStart.value || !customEnd.value) { historyErr.value = '请选择起止日期'; return }
+  if (customStart.value > customEnd.value) { historyErr.value = '开始日期不能晚于结束日期'; return }
+  granularity.value = 'custom'
+  loadHistory(customStart.value, customEnd.value)
+}
 
 type ViewKey = 'rooms' | 'features' | 'matrix' | 'rw'
 const view = ref<ViewKey>('rooms')
@@ -35,8 +132,60 @@ const featMetrics: { key: FeatMetric; label: string }[] = [
   { key: 'visits', label: '访问量' }, { key: 'users', label: '用户数' }, { key: 'rooms', label: '覆盖所室数' },
 ]
 
-// 矩阵 TOP N / 放大 / 缩放
-const topN = ref(10)
+// 矩阵行列下拉多选（状态本地持久化）/ 放大 / 缩放
+const MATRIX_VIEW_KEY = 'sine_matrix_view_v1'
+function loadMatrixView(): { rooms: string[]; features: string[] } {
+  try {
+    const raw = localStorage.getItem(MATRIX_VIEW_KEY)
+    if (raw) {
+      const s = JSON.parse(raw)
+      return {
+        rooms: Array.isArray(s.rooms) ? s.rooms : [],
+        features: Array.isArray(s.features) ? s.features : [],
+      }
+    }
+  } catch { /* ignore */ }
+  return { rooms: [], features: [] }
+}
+const savedMatrixView = loadMatrixView()
+const selectedRooms = ref<string[]>(savedMatrixView.rooms)
+const selectedFeatures = ref<string[]>(savedMatrixView.features)
+const roomDropdownOpen = ref(false)
+const featureDropdownOpen = ref(false)
+const roomOptionQuery = ref('')
+const featureOptionQuery = ref('')
+watch([selectedRooms, selectedFeatures], () => {
+  try {
+    localStorage.setItem(MATRIX_VIEW_KEY, JSON.stringify({
+      rooms: selectedRooms.value, features: selectedFeatures.value
+    }))
+  } catch { /* ignore */ }
+}, { deep: true })
+function toggleRoom(name: string) {
+  const i = selectedRooms.value.indexOf(name)
+  if (i >= 0) selectedRooms.value.splice(i, 1)
+  else selectedRooms.value.push(name)
+}
+function toggleFeature(key: string) {
+  const i = selectedFeatures.value.indexOf(key)
+  if (i >= 0) selectedFeatures.value.splice(i, 1)
+  else selectedFeatures.value.push(key)
+}
+function resetMatrixFilters() {
+  selectedRooms.value = []
+  selectedFeatures.value = []
+  roomOptionQuery.value = ''
+  featureOptionQuery.value = ''
+}
+const roomOptions = computed(() => {
+  const q = roomOptionQuery.value.trim().toLowerCase()
+  return (d.value?.matrix.rooms || []).filter(n => !q || n.toLowerCase().includes(q))
+})
+const featureOptions = computed(() => {
+  const q = featureOptionQuery.value.trim().toLowerCase()
+  return (d.value?.matrix.features || []).filter(c =>
+    !q || c.label.toLowerCase().includes(q) || c.module.toLowerCase().includes(q))
+})
 const zoomOpen = ref(false)
 const zoom = ref(100)
 const zoomLevels = [60, 80, 100, 120, 160, 240]
@@ -88,15 +237,11 @@ const sortedFeatures = computed(() => {
 const maxRoomValue = computed(() => Math.max(1, ...sortedRooms.value.map(roomValue)))
 const maxFeatValue = computed(() => Math.max(1, ...sortedFeatures.value.map(featValue)))
 
-// 矩阵切片：TOP N 行列（放大时展示全量）
-const matrixRows = computed(() => {
-  const names = d.value?.matrix.rooms || []
-  return zoomOpen.value ? names : names.slice(0, topN.value)
-})
-const matrixCols = computed(() => {
-  const cols = d.value?.matrix.features || []
-  return zoomOpen.value ? cols : cols.slice(0, topN.value)
-})
+// 矩阵默认全量，按行（所室）/列（功能）多选筛选
+const matrixRows = computed(() => (d.value?.matrix.rooms || []).filter(
+  n => !selectedRooms.value.length || selectedRooms.value.includes(n)))
+const matrixCols = computed(() => (d.value?.matrix.features || []).filter(
+  c => !selectedFeatures.value.length || selectedFeatures.value.includes(c.key)))
 const matrixIndex = computed(() => {
   const ri = new Map((d.value?.matrix.rooms || []).map((n, i) => [n, i]))
   const ci = new Map((d.value?.matrix.features || []).map((f, i) => [f.key, i]))
@@ -190,7 +335,7 @@ onMounted(() => { load(); window.addEventListener('keydown', onKeydown) })
     <div v-else-if="err" style="padding:16px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;color:#C50F1F;font-size:13px">{{ err }}</div>
     <div v-else-if="notRefreshed || !data" style="padding:40px;text-align:center;background:#FFF;border:1px solid #E0E0E0;border-radius:8px">
       <div style="font-size:14px;color:#616161;margin-bottom:12px">尚无统计数据</div>
-      <div style="font-size:12px;color:#9CA3AF">请先在「配置管理 → SINE 访问统计」填写凭证，再点右上角「刷新数据」。</div>
+      <div style="font-size:12px;color:#9CA3AF">{{ historyErr || '请先在「配置管理 → SINE 访问统计」填写凭证，再点右上角「刷新数据」。' }}</div>
     </div>
 
     <template v-else>
@@ -200,6 +345,21 @@ onMounted(() => { load(); window.addEventListener('keydown', onKeydown) })
         生成时间：{{ d.generatedAt || '—' }} ·
         {{ fmt(d.meta.rawModules) }} 模块 / {{ fmt(d.meta.rawSubModules) }} 子模块 / {{ fmt(d.meta.detailRows) }} 条明细 / {{ fmt(d.meta.unknownUsers) }} 未知部门用户
       </div>
+
+      <!-- 时间粒度 / 自选区间 -->
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:12px;flex-wrap:wrap" class="no-print">
+        <span style="font-size:12px;color:#616161">时间粒度：</span>
+        <button v-for="g in GRANULARITIES" :key="g.key" @click="applyGranularity(g.key)"
+          :style="{ padding:'4px 10px',border:'1px solid '+(granularity===g.key?'#0F6CBD':'#D1D1D1'),background:granularity===g.key?'#EFF6FC':'#FFF',color:granularity===g.key?'#0F6CBD':'#616161',borderRadius:4,cursor:'pointer',fontSize:11 }">
+          {{ g.label }}
+        </button>
+        <input type="date" v-model="customStart" style="padding:3px 6px;border:1px solid #D1D1D1;border-radius:4px;font-size:11px" />
+        <span style="font-size:11px;color:#9CA3AF">至</span>
+        <input type="date" v-model="customEnd" style="padding:3px 6px;border:1px solid #D1D1D1;border-radius:4px;font-size:11px" />
+        <button @click="applyCustomRange" style="padding:4px 10px;border:1px solid #0F6CBD;background:#FFF;color:#0F6CBD;border-radius:4px;cursor:pointer;font-size:11px">自选区间查询</button>
+        <button @click="load(); historyErr=''" style="padding:4px 10px;border:1px solid #D1D1D1;background:#FFF;color:#616161;border-radius:4px;cursor:pointer;font-size:11px">最新缓存</button>
+      </div>
+      <div v-if="historyErr" style="padding:10px 14px;margin-bottom:12px;background:#FFF7E6;border:1px solid #FFD591;border-radius:6px;color:#AD6800;font-size:12px">{{ historyErr }}</div>
 
       <!-- 6 KPI + 一句话结论 -->
       <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:14px">
@@ -284,13 +444,42 @@ onMounted(() => { load(); window.addEventListener('keydown', onKeydown) })
 
       <!-- 视图三：矩阵 -->
       <section v-show="view==='matrix'" class="view-block">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px" class="no-print">
-          <span style="font-size:12px;color:#616161">TOP N：</span>
-          <select v-model.number="topN" style="padding:4px 8px;border:1px solid #D1D1D1;border-radius:4px;font-size:12px">
-            <option :value="5">5</option><option :value="10">10</option><option :value="15">15</option><option :value="20">20</option>
-          </select>
-          <button @click="openZoom" style="padding:4px 12px;border:1px solid #0F6CBD;background:#FFF;color:#0F6CBD;border-radius:4px;cursor:pointer;font-size:11px">放大看全</button>
-          <span style="font-size:11px;color:#9CA3AF">色阶：对数刻度 · 点格子下钻</span>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap" class="no-print">
+          <span style="font-size:12px;color:#616161">所室筛选：</span>
+          <div style="position:relative">
+            <button @click="roomDropdownOpen=!roomDropdownOpen; featureDropdownOpen=false"
+              style="padding:4px 10px;border:1px solid #D1D1D1;background:#FFF;border-radius:4px;cursor:pointer;font-size:11px">
+              {{ selectedRooms.length ? '已选 ' + selectedRooms.length + ' 个所室' : '全部所室' }} ▾
+            </button>
+            <div v-if="roomDropdownOpen" style="position:absolute;top:100%;left:0;z-index:20;background:#FFF;border:1px solid #E0E0E0;border-radius:6px;padding:8px;width:220px;max-height:280px;overflow:auto;box-shadow:0 6px 20px rgba(0,0,0,.12)">
+              <input v-model="roomOptionQuery" placeholder="搜索所室"
+                style="width:100%;box-sizing:border-box;padding:4px 8px;border:1px solid #D1D1D1;border-radius:4px;font-size:12px;margin-bottom:6px" />
+              <label v-for="n in roomOptions" :key="n" style="display:flex;align-items:center;gap:6px;padding:3px 2px;font-size:12px;cursor:pointer">
+                <input type="checkbox" :checked="selectedRooms.includes(n)" @change="toggleRoom(n)" /> {{ n }}
+              </label>
+              <div v-if="!roomOptions.length" style="font-size:11px;color:#9CA3AF">无匹配所室</div>
+            </div>
+          </div>
+          <span style="font-size:12px;color:#616161">功能筛选：</span>
+          <div style="position:relative">
+            <button @click="featureDropdownOpen=!featureDropdownOpen; roomDropdownOpen=false"
+              style="padding:4px 10px;border:1px solid #D1D1D1;background:#FFF;border-radius:4px;cursor:pointer;font-size:11px">
+              {{ selectedFeatures.length ? '已选 ' + selectedFeatures.length + ' 个功能' : '全部功能' }} ▾
+            </button>
+            <div v-if="featureDropdownOpen" style="position:absolute;top:100%;left:0;z-index:20;background:#FFF;border:1px solid #E0E0E0;border-radius:6px;padding:8px;width:240px;max-height:280px;overflow:auto;box-shadow:0 6px 20px rgba(0,0,0,.12)">
+              <input v-model="featureOptionQuery" placeholder="搜索功能 / 模块"
+                style="width:100%;box-sizing:border-box;padding:4px 8px;border:1px solid #D1D1D1;border-radius:4px;font-size:12px;margin-bottom:6px" />
+              <label v-for="c in featureOptions" :key="c.key" style="display:flex;align-items:center;gap:6px;padding:3px 2px;font-size:12px;cursor:pointer">
+                <input type="checkbox" :checked="selectedFeatures.includes(c.key)" @change="toggleFeature(c.key)" /> {{ c.label }}
+              </label>
+              <div v-if="!featureOptions.length" style="font-size:11px;color:#9CA3AF">无匹配功能</div>
+            </div>
+          </div>
+          <button @click="resetMatrixFilters" style="padding:4px 12px;border:1px solid #D1D1D1;background:#FFF;color:#616161;border-radius:4px;cursor:pointer;font-size:11px">重置筛选</button>
+          <button @click="openZoom" style="padding:4px 12px;border:1px solid #0F6CBD;background:#FFF;color:#0F6CBD;border-radius:4px;cursor:pointer;font-size:11px">放大</button>
+          <span style="font-size:11px;color:#9CA3AF">
+            {{ matrixRows.length }}/{{ d.matrix.rooms.length }} 所室 · {{ matrixCols.length }}/{{ d.matrix.features.length }} 功能 · 色阶：对数刻度 · 点格子下钻
+          </span>
         </div>
         <div style="background:#FFF;border:1px solid #E0E0E0;border-radius:8px;padding:12px;overflow:auto">
           <table style="border-collapse:collapse;font-size:11px;white-space:nowrap">
@@ -385,9 +574,16 @@ onMounted(() => { load(); window.addEventListener('keydown', onKeydown) })
         </template>
       </div>
 
-      <!-- 风险诊断 -->
+      <!-- 风险分析（AI） -->
       <div style="margin-top:16px;background:#FFF;border:1px solid #E0E0E0;border-radius:8px;padding:16px">
-        <h4 style="margin:0 0 12px;font-size:14px">风险诊断</h4>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+          <h4 style="margin:0;font-size:14px">风险分析（AI）</h4>
+          <button @click="runAIRisk" :disabled="aiRiskLoading" class="no-print"
+            style="padding:4px 12px;border:1px solid #0F6CBD;background:#FFF;color:#0F6CBD;border-radius:4px;cursor:pointer;font-size:11px">
+            {{ aiRiskLoading ? '分析中…' : 'AI 分析' }}
+          </button>
+        </div>
+        <div v-if="aiRiskErr" style="padding:8px 12px;margin-bottom:10px;background:#FFF7E6;border:1px solid #FFD591;border-radius:6px;color:#AD6800;font-size:12px">{{ aiRiskErr }}</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
           <div v-for="r in data.risks" :key="r.title" style="border-left:3px solid;border-radius:4px;padding:10px 12px;background:#FAFAFA"
             :style="{ borderLeftColor: r.level==='high'?'#C50F1F':r.level==='mid'?'#EA580C':r.level==='low'?'#0E700E':'#0F6CBD' }">
@@ -402,7 +598,7 @@ onMounted(() => { load(); window.addEventListener('keydown', onKeydown) })
     <div v-if="zoomOpen" class="zoom-overlay no-print" @click.self="zoomOpen=false">
       <div style="background:#FFF;border-radius:10px;width:96vw;height:94vh;display:flex;flex-direction:column;padding:16px;box-shadow:0 12px 48px rgba(0,0,0,.3)">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
-          <h3 style="margin:0;font-size:15px">所室 × 功能矩阵（全量 {{ data?.matrix.rooms.length }} × {{ data?.matrix.features.length }}）</h3>
+          <h3 style="margin:0;font-size:15px">所室 × 功能矩阵（{{ matrixRows.length }} × {{ matrixCols.length }}）</h3>
           <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
             <button v-for="z in zoomLevels" :key="z" @click="zoom=z"
               :style="{ padding:'4px 8px',border:'1px solid '+(zoom===z?'#0F6CBD':'#D1D1D1'),background:zoom===z?'#EFF6FC':'#FFF',color:zoom===z?'#0F6CBD':'#616161',borderRadius:4,cursor:'pointer',fontSize:11 }">{{ z }}%</button>
@@ -413,12 +609,12 @@ onMounted(() => { load(); window.addEventListener('keydown', onKeydown) })
           <table style="border-collapse:collapse;font-size:11px;white-space:nowrap;transform-origin:top left" :style="{ zoom: zoom/100 }">
             <thead><tr>
               <th style="padding:5px;background:#F5F5F5;position:sticky;left:0;top:0;z-index:2">所室＼功能</th>
-              <th v-for="c in data?.matrix.features" :key="c.key" style="padding:5px;background:#F5F5F5;position:sticky;top:0;z-index:1">{{ c.label }}</th>
+              <th v-for="c in matrixCols" :key="c.key" style="padding:5px;background:#F5F5F5;position:sticky;top:0;z-index:1">{{ c.label }}</th>
             </tr></thead>
             <tbody>
-              <tr v-for="r in data?.matrix.rooms" :key="r">
+              <tr v-for="r in matrixRows" :key="r">
                 <td style="padding:5px;background:#F5F5F5;position:sticky;left:0;z-index:1;font-weight:600">{{ r }}</td>
-                <td v-for="c in data?.matrix.features" :key="c.key" @click="drillCell(r,c)"
+                <td v-for="c in matrixCols" :key="c.key" @click="drillCell(r,c)"
                   :style="{ padding:'5px',textAlign:'center',background:cellColor(cellValue(r,c)),color:cellText(cellValue(r,c)),cursor:'pointer' }">
                   {{ cellValue(r,c)>0?fmt(cellValue(r,c)):'·' }}
                 </td>

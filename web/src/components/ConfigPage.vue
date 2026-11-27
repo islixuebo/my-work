@@ -509,7 +509,7 @@ function msgStyle(type: 'ok' | 'err') {
           <span :style="badge(sineConfigured)">{{ sineConfigured ? '已配置' : '未配置' }}</span>
         </div>
         <p :style="cardDesc">
-          凭证加密存储于本地；配置后到「SINE 访问统计」页点「刷新数据」拉取。密码/Token 留空表示保留原值。
+          凭证加密存储于本地；浏览器登录 SINE 后从请求中复制 sine_prod_session_id 填入。密码/Cookie 留空表示保留原值。
         </p>
         <div style="display:flex;flex-direction:column;gap:14px;margin-top:14px;max-width:560px">
           <label :style="field">
@@ -529,7 +529,7 @@ function msgStyle(type: 'ok' | 'err') {
             <input v-model="sineForm.password" type="password" placeholder="留空保留原值" :style="input" />
           </label>
           <label :style="field">
-            Token（可选，抓包获取；填了则优先使用，跳过登录）
+            会话 Cookie（可选，填 sine_prod_session_id 的值；填了则优先使用，跳过登录）
             <span v-if="sineMasked.token" style="color:#BDBDBD">当前：{{ sineMasked.token }}</span>
             <input v-model="sineForm.token" type="password" placeholder="留空保留原值" :style="input" />
           </label>

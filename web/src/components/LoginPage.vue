@@ -30,7 +30,7 @@ async function submit() {
 <template>
   <div style="height:100vh;display:flex;align-items:center;justify-content:center;background:#F5F5F5">
     <div style="width:360px;background:#FFFFFF;border:1px solid #E0E0E0;border-radius:10px;padding:32px;box-shadow:0 8px 16px rgba(0,0,0,.08)">
-      <div style="font-size:20px;font-weight:600;color:#242424;text-align:center">个人工作台</div>
+      <div style="font-size:20px;font-weight:600;color:#242424;text-align:center">数字化运作管控 OPERA</div>
       <div style="font-size:12px;color:#9CA3AF;text-align:center;margin-top:6px;margin-bottom:24px">请登录后使用</div>
       <form @submit.prevent="submit">
         <label style="display:block;margin-bottom:14px">

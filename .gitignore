@@ -8,6 +8,7 @@ web/dist/
 # 运行时密钥与本地产物
 *.key
 *.log
+.env
 
 # 编辑器 / 系统
 .DS_Store

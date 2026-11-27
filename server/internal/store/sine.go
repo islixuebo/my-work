@@ -83,3 +83,32 @@ func (s *Store) SaveSINESnapshot(ctx context.Context, snap *SINESnapshot) error 
 		bson.M{"$set": snap}, options.Update().SetUpsert(true))
 	return err
 }
+
+// SINDailyRaw 是某一天的原始访问统计（_id=sine_daily_YYYY-MM-DD）。
+type SINDailyRaw struct {
+	Date        string    `bson:"date"`
+	JSON        string    `bson:"json"`
+	GeneratedAt time.Time `bson:"generatedAt"`
+}
+
+func (s *Store) SaveSINDailyRaw(ctx context.Context, date, raw string) error {
+	doc := SINDailyRaw{Date: date, JSON: raw, GeneratedAt: time.Now()}
+	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "sine_daily_" + date},
+		bson.M{"$set": doc}, options.Update().SetUpsert(true))
+	return err
+}
+
+func (s *Store) ListSINDailyRaw(ctx context.Context, start, end string) ([]SINDailyRaw, error) {
+	cur, err := s.jiraConfig.Find(ctx, bson.M{"_id": bson.M{
+		"$gte": "sine_daily_" + start, "$lte": "sine_daily_" + end,
+	}})
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	var docs []SINDailyRaw
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	return docs, nil
+}

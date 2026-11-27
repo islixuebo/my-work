@@ -1,0 +1,22 @@
+:80 {
+	encode gzip
+
+	handle /opera/api/* {
+		reverse_proxy http://server:8081
+	}
+
+	# handle_path 自动剥离 /opera 前缀；try_files 先找真实文件，找不到才回退 index.html
+	handle_path /opera/* {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	handle /opera {
+		redir /opera /opera/ 308
+	}
+
+	handle {
+		redir / /opera/ 308
+	}
+}

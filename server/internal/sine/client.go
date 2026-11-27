@@ -219,12 +219,16 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, to
 	}
 	req.Header.Set("Content-Type", "application/json;charset=UTF-8")
 	req.Header.Set("Accept", "application/json")
-	auth := token
-	if auth != "" && !strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-		auth = "Bearer " + auth
-	}
-	if auth != "" {
-		req.Header.Set("Authorization", auth)
+	if token != "" {
+		auth := strings.TrimSpace(token)
+		switch {
+		case strings.HasPrefix(strings.ToLower(auth), "bearer "):
+			req.Header.Set("Authorization", auth)
+		case strings.Contains(auth, "="):
+			req.Header.Set("Cookie", auth)
+		default:
+			req.Header.Set("Cookie", "sine_prod_session_id="+auth)
+		}
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

@@ -2,10 +2,12 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
 	"jira-panel/internal/reconcile"
+	"jira-panel/internal/sine"
 )
 
 // EpicIssue Epic 摘要的数据行。
@@ -100,6 +102,72 @@ func valueOr(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// SineRisk 是 SINE 看板风险分析条目。
+type SineRisk struct {
+	Level  string `json:"level"`
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+}
+
+const sineRiskSystem = "你是 SINE 软件交付平台的数据分析助手。根据用户提供的访问统计看板数据，输出 3-5 条风险与建议。只输出 JSON 数组，不要代码块和解释，格式为 [{\"level\":\"high|mid|low|info\",\"title\":\"不超过12字的标题\",\"detail\":\"现象+可执行建议，不超过60字\"}]。"
+
+// BuildSineRiskPrompt 把看板关键指标压缩成 AI 风险分析 prompt。
+func BuildSineRiskPrompt(d *sine.Dashboard) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "统计范围：%s；生成时间：%s\n", d.TimeRange, d.GeneratedAt)
+	fmt.Fprintf(&b, "KPI：总访问 %d / 活跃用户 %d / 覆盖所室 %d / 功能模块 %d / 查询占比 %.1f%% / 通用型功能 %d\n",
+		d.KPI.TotalVisits, d.KPI.ActiveUsers, d.KPI.RoomCount, d.KPI.FeatureCount, d.KPI.QueryPct, d.KPI.UniversalCount)
+	fmt.Fprintf(&b, "结论：%s\n\n", d.KPI.Conclusion)
+	b.WriteString("所室 TOP5（访问/用户/占比/人均/头部用户占比）：\n")
+	for i, r := range d.Rooms {
+		if i >= 5 {
+			break
+		}
+		fmt.Fprintf(&b, "- %s：%d / %d / %.1f%% / %.1f / %.1f%%\n", r.Name, r.Visits, r.Users, r.Share, r.Avg, r.TopUserShare)
+	}
+	b.WriteString("\n功能 TOP5（访问/占比/用户/所室数/HHI/类型）：\n")
+	for i, f := range d.Features {
+		if i >= 5 {
+			break
+		}
+		fmt.Fprintf(&b, "- %s：%d / %.1f%% / %d / %d / %.2f / %s\n", f.Label, f.Visits, f.Share, f.Users, f.RoomCount, f.HHI, f.Kind)
+	}
+	b.WriteString("\n操作大类：\n")
+	for _, c := range d.OpCategories {
+		fmt.Fprintf(&b, "- %s：%d / %.1f%%\n", c.Name, c.Visits, c.Share)
+	}
+	b.WriteString("\n已有规则诊断：\n")
+	for _, r := range d.Risks {
+		fmt.Fprintf(&b, "- [%s] %s：%s\n", r.Level, r.Title, r.Detail)
+	}
+	return b.String()
+}
+
+// SineRiskAnalysis 基于当前看板数据生成 AI 风险分析。
+func (c *Client) SineRiskAnalysis(ctx context.Context, d *sine.Dashboard) ([]SineRisk, error) {
+	out, err := c.chat(ctx, []Message{
+		{Role: "system", Content: sineRiskSystem},
+		{Role: "user", Content: BuildSineRiskPrompt(d)},
+	}, 0)
+	if err != nil {
+		return nil, err
+	}
+	s := strings.TrimSpace(out)
+	if i := strings.Index(s, "["); i >= 0 {
+		if j := strings.LastIndex(s, "]"); j > i {
+			s = s[i : j+1]
+		}
+	}
+	var risks []SineRisk
+	if err := json.Unmarshal([]byte(s), &risks); err != nil {
+		return nil, fmt.Errorf("解析 AI 风险结果失败: %w", err)
+	}
+	if len(risks) == 0 {
+		return nil, fmt.Errorf("AI 未返回风险条目")
+	}
+	return risks, nil
 }
 
 // MeetingMinutes 根据会议要点生成结构化纪要。

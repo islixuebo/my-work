@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo, Release, User, AIPrice, AIOutput, Credential, CredOptions, SineConfig, SineDashboard } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo, Release, User, AIPrice, AIOutput, Credential, CredOptions, SineConfig, SineDashboard, SineRisk } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 let syncInFlight: Promise<{ ok: boolean; updated: number; full: boolean }> | null = null
@@ -17,12 +17,17 @@ export function onUnauthorized(fn: () => void) {
 
 const authFetchRaw = (path: string, init?: RequestInit) => fetch(path, init)
 
+// 应用挂载在 /opera 下：所有 /api/* 请求走 /opera/api/*。
+const APP_BASE = '/opera'
+const apiPath = (path: string) => path.startsWith('/api/') ? APP_BASE + path : path
+
 // 统一注入 token；401 时清理令牌并广播，由 App 跳登录页。
 async function authFetch(path: string, init?: RequestInit): Promise<Response> {
+  const url = apiPath(path)
   const headers = new Headers(init?.headers)
   const t = getToken()
   if (t && path.startsWith('/api/')) headers.set('Authorization', 'Bearer ' + t)
-  const r = await authFetchRaw(path, { ...init, headers })
+  const r = await authFetchRaw(url, { ...init, headers })
   if (r.status === 401 && path.startsWith('/api/') && path !== '/api/auth/login') {
     setToken('')
     window.dispatchEvent(new Event('auth:unauthorized'))
@@ -397,5 +402,9 @@ export const apiClient = {
   testSineConfig: () => send<{ ok: boolean; modules?: number; subModules?: number; error?: string }>('/api/sine/config/test', 'POST'),
   refreshSineStats: (timeRange: string) =>
     send<SineDashboard>(`/api/sine/refresh?timeRange=${encodeURIComponent(timeRange)}`, 'POST'),
-  getSineStats: () => get<SineDashboard & { not_refreshed?: boolean }>('/api/sine/access-stats')
+  getSineStats: () => get<SineDashboard & { not_refreshed?: boolean }>('/api/sine/access-stats'),
+  getSineHistory: (start: string, end: string) =>
+    get<SineDashboard & { not_refreshed?: boolean }>(`/api/sine/history?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),
+  sineAIRisk: (dashboard: SineDashboard) =>
+    send<{ risks: SineRisk[]; error?: string }>('/api/sine/ai-risk', 'POST', dashboard)
 }

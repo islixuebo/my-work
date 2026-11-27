@@ -27,8 +27,12 @@ const aiUnlockTTL = 10 * time.Minute
 type aiCrypto struct{ key []byte }
 
 // newAICrypto 优先使用 AI_ACCOUNT_KEY 环境变量，否则在 ~/.codebuddy/config 下生成并复用本地密钥文件。
+// 环境变量为 64 位 hex 时直接作为原始密钥（便于容器间复用同一密钥解密历史数据），否则按密码短语做 sha256。
 func newAICrypto() (*aiCrypto, error) {
 	if env := strings.TrimSpace(os.Getenv("AI_ACCOUNT_KEY")); env != "" {
+		if key, err := hex.DecodeString(env); err == nil && len(key) == 32 {
+			return &aiCrypto{key: key}, nil
+		}
 		sum := sha256.Sum256([]byte(env))
 		return &aiCrypto{key: sum[:]}, nil
 	}
