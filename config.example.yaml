@@ -1,0 +1,10 @@
+# 程序运行配置模板。复制为 config.yaml 后填写真实值；config.yaml 已加入 .gitignore，不要提交。
+# 启动脚本会从 config.yaml 生成 Compose 需要的 .env（KEY=VALUE 格式）。
+# 镜像架构不在这里配置，由 build.sh 的第一个参数（amd64 / arm64）决定。
+
+# 应用数据加密主密钥（64 位 hex），必须与本地 ~/.codebuddy/config/ai_accounts.key 一致。
+ai_account_key: "<填写64位hex主密钥>"
+
+# MongoDB 认证。密码请使用字母/数字等 URL 安全字符，避免 @ : / ? # 等需要转义的字符。
+mongo_user: myamin
+mongo_password: "<填写强密码>"

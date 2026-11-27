@@ -9,6 +9,7 @@ web/dist/
 *.key
 *.log
 .env
+config.yaml
 
 # 编辑器 / 系统
 .DS_Store

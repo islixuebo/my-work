@@ -5,6 +5,9 @@ services:
     image: docker.io/library/mongo:9.0
     container_name: myamin-mongo
     restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?请在 .env 设置 MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?请在 .env 设置 MONGO_PASSWORD}
     ports:
       - "27017:27017"
     volumes:
@@ -23,7 +26,7 @@ services:
       mongo:
         condition: service_healthy
     environment:
-      MONGO_URI: mongodb://mongo:27017
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
       AI_ACCOUNT_KEY: ${AI_ACCOUNT_KEY}
       TZ: Asia/Shanghai
       ADDR: ":8081"

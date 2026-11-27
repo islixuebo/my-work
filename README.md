@@ -28,6 +28,14 @@
 - Go 1.23+（本环境在 `~/.local/go/bin/go`，需 `export PATH="$HOME/.local/go/bin:$PATH"`）
 - Node.js 18+（本环境 v24）
 - MongoDB（podman rootless：`podman run -d --name jira-mongo -p 27017:27017 docker.io/library/mongo:9.0`；环境重启后 `podman start jira-mongo`）
+- 程序配置源是 `config.yaml`（只含 `ai_account_key` / `mongo_user` / `mongo_password`；从 `config.example.yaml` 复制填写，已加入 .gitignore）；运行 `python3 scripts/config-to-env.py` 生成 Compose 需要的 `.env`，真实值不提交。
+- 镜像架构是构建参数，不属于程序配置：`./build.sh arm64 --local` 的第一个参数决定镜像 tag（Compose 里用 `${ARCH:-amd64}` 读取），本地直接 `compose up` 时需先 `export ARCH=arm64`。容器化部署用 `compose.yaml`，MongoDB 认证来自 `mongo_user` / `mongo_password`。若 `mongo-data` 卷已存在且无认证，需先手工创建同名 root 用户再启用认证：
+
+```bash
+podman run --rm -v my-amin_mongo-data:/data/db --entrypoint mongosh \
+  docker.io/library/mongo:9.0 --quiet --eval \
+  'db.getSiblingDB("admin").createUser({user:"myamin",pwd:"<密码>",roles:[{role:"root",db:"admin"}]})'
+```
 
 ### 1. 启动后端
 ```bash
@@ -37,7 +45,7 @@ go mod tidy
 go run ./cmd/server          # 默认监听 :8081
 ```
 - 首次启动从 `~/.codebuddy/config/jira.json` 读取 `base_url`/`token` 播种到 MongoDB `app_config`，之后以面板「配置管理」页为准。
-- 环境变量：`MONGO_URI`（默认 `mongodb://localhost:27017`）、`ADDR`（默认 `:8081`）。
+- 环境变量：`MONGO_URI`（默认 `mongodb://localhost:27017`；启用认证时填 `mongodb://user:password@host:27017/?authSource=admin`）、`ADDR`（默认 `:8081`）、`AI_ACCOUNT_KEY`（应用数据加密主密钥）。本地 `go run` 前可执行 `set -a && source ../.env && set +a` 载入生成的环境变量。
 
 ### 2. 启动前端
 ```bash

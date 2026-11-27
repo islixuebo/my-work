@@ -39,8 +39,8 @@ rmdir server/Asia 2>/dev/null || true
 
 if [ "$LOCAL" = "--local" ]; then
   echo "==> 本地启动 (podman compose, ARCH=$ARCH)"
-  cp .env.example .env
-  sed -i "s/^ARCH=.*/ARCH=$ARCH/" .env 2>/dev/null || echo "ARCH=$ARCH" >> .env
+  python3 "$ROOT/scripts/config-to-env.py" "$ROOT/config.yaml" "$ROOT/.env"
+  export ARCH
   export DOCKER_HOST="unix:///run/user/$(id -u)/podman/podman.sock"
   podman compose up -d --force-recreate
   echo "本机访问 http://localhost:8088"
@@ -51,7 +51,7 @@ else
   podman save --format docker-archive \
     -o "release/myamin-images-$ARCH.tar" \
     "docker.io/library/mongo:9.0" "docker.io/library/caddy:2-alpine" "myamin-server:$ARCH" "myamin-web:$ARCH"
-  cp compose.yaml .env.example "release/"
-  echo "导出完成：release/myamin-images-$ARCH.tar（连同 compose.yaml/.env.example）"
+  cp compose.yaml config.example.yaml "release/"
+  echo "导出完成：release/myamin-images-$ARCH.tar（连同 compose.yaml/config.example.yaml）"
   echo "线上部署：docker load -i myamin-images-$ARCH.tar && docker compose up -d"
 fi
