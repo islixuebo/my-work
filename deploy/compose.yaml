@@ -1,0 +1,43 @@
+# 本地(podman)/线上(docker) 共用。镜像由 build.sh 预构建并导出，线上无需网络、无需 build。
+# 镜像架构由 .env 的 ARCH 决定：本机 arm64 / 线上 amd64。
+services:
+  mongo:
+    image: docker.io/library/mongo:9.0
+    container_name: myamin-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  server:
+    image: localhost/myamin-server:${ARCH:-amd64}
+    container_name: myamin-server
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      AI_ACCOUNT_KEY: ${AI_ACCOUNT_KEY}
+      TZ: Asia/Shanghai
+      ADDR: ":8081"
+    expose:
+      - "8081"
+
+  web:
+    image: localhost/myamin-web:${ARCH:-amd64}
+    container_name: myamin-web
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "8088:80"
+
+volumes:
+  mongo-data:

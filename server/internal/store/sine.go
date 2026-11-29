@@ -28,8 +28,8 @@ type SINEDept struct {
 
 // SINESnapshot 是最近一次聚合结果缓存，单条记录 _id=sine_snapshot。
 type SINESnapshot struct {
-	JSON       string    `bson:"json"`
-	TimeRange  string    `bson:"timeRange"`
+	JSON        string    `bson:"json"`
+	TimeRange   string    `bson:"timeRange"`
 	GeneratedAt time.Time `bson:"generatedAt"`
 }
 
@@ -45,6 +45,30 @@ func (s *Store) GetSINEConfig(ctx context.Context) (*SINEConfig, error) {
 func (s *Store) SaveSINEConfig(ctx context.Context, c *SINEConfig) error {
 	c.UpdatedAt = time.Now()
 	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "sine"},
+		bson.M{"$set": c}, options.Update().SetUpsert(true))
+	return err
+}
+
+// SINEDBConfig 是 SINE DB 直连统计的只读账号配置，单条记录 _id=sine_db。
+type SINEDBConfig struct {
+	URL         string    `bson:"url"`
+	User        string    `bson:"user"`
+	PasswordEnc string    `bson:"passwordEnc"`
+	UpdatedAt   time.Time `bson:"updatedAt"`
+}
+
+func (s *Store) GetSINEDBConfig(ctx context.Context) (*SINEDBConfig, error) {
+	var c SINEDBConfig
+	err := s.jiraConfig.FindOne(ctx, bson.M{"_id": "sine_db"}).Decode(&c)
+	if err == mongo.ErrNoDocuments {
+		return nil, nil
+	}
+	return &c, err
+}
+
+func (s *Store) SaveSINEDBConfig(ctx context.Context, c *SINEDBConfig) error {
+	c.UpdatedAt = time.Now()
+	_, err := s.jiraConfig.UpdateOne(ctx, bson.M{"_id": "sine_db"},
 		bson.M{"$set": c}, options.Update().SetUpsert(true))
 	return err
 }

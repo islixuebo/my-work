@@ -135,6 +135,7 @@ onMounted(async () => {
   try { projectNames.value = (await apiClient.getProjectList()).projects } catch { /* ignore */ }
   try { excluded.value = (await apiClient.getExcludedProjects()).projects } catch { /* ignore */ }
   await loadSineConfig()
+  await loadSineDbConfig()
   await loadCredOpts()
 })
 
@@ -377,13 +378,52 @@ function setSineMsg(text: string, type: 'ok' | 'err') {
   sineMsgType.value = type
 }
 
+// —— SINE DB 直连统计凭证配置 ——
+const sineDbForm = ref({ url: '', user: '', password: '' })
+const sineDbConfigured = ref(false)
+const sineDbMasked = ref('')
+const sineDbMsg = ref('')
+const sineDbMsgType = ref<'ok' | 'err'>('ok')
+const sineDbBusy = ref(false)
+async function loadSineDbConfig() {
+  try {
+    const cfg = await apiClient.getSineDbConfig()
+    sineDbForm.value.url = cfg.url
+    sineDbForm.value.user = cfg.user
+    sineDbConfigured.value = cfg.configured
+    sineDbMasked.value = cfg.passwordMasked
+  } catch { /* ignore */ }
+}
+async function saveSineDbConfig() {
+  sineDbMsg.value = ''
+  if (!sineDbForm.value.url.trim() || !sineDbForm.value.user.trim()) {
+    setSineDbMsg('数据库地址和账号不能为空', 'err'); return
+  }
+  sineDbBusy.value = true
+  try {
+    const r = await apiClient.updateSineDbConfig({
+      url: sineDbForm.value.url, user: sineDbForm.value.user, password: sineDbForm.value.password
+    })
+    sineDbConfigured.value = r.configured
+    sineDbForm.value.password = ''
+    await loadSineDbConfig()
+    setSineDbMsg('已保存，凭证已加密存储；可到「SINE DB 访问统计」页查询验证', 'ok')
+  } catch (e: any) { setSineDbMsg('保存失败：' + e.message, 'err') }
+  finally { sineDbBusy.value = false }
+}
+function setSineDbMsg(text: string, type: 'ok' | 'err') {
+  sineDbMsg.value = text
+  sineDbMsgType.value = type
+}
+
 // —— Tab 页签 ——
-type TabKey = 'jira' | 'ai' | 'related' | 'exclude' | 'credopts' | 'sine'
+type TabKey = 'jira' | 'ai' | 'related' | 'exclude' | 'credopts' | 'sine' | 'sinedb'
 const activeTab = ref<TabKey>('jira')
 const tabs: { key: TabKey; label: string; ok: () => boolean }[] = [
   { key: 'jira', label: 'JIRA 数据源', ok: () => !!props.config?.configured },
   { key: 'ai', label: 'DeepSeek AI', ok: () => aiConfigured.value },
   { key: 'sine', label: 'SINE 访问统计', ok: () => sineConfigured.value },
+  { key: 'sinedb', label: 'SINE DB 统计', ok: () => sineDbConfigured.value },
   { key: 'related', label: '与我相关', ok: () => related.value.length > 0 },
   { key: 'exclude', label: '项目排除', ok: () => excluded.value.length > 0 },
   { key: 'credopts', label: '账号字段选项', ok: () => credOptLoaded.value },
@@ -539,6 +579,35 @@ function msgStyle(type: 'ok' | 'err') {
           <button :disabled="sineBusy" @click="saveSineConfig" :style="btnSave">保存</button>
         </div>
         <p v-if="sineMsg" :style="msgStyle(sineMsgType)">{{ sineMsg }}</p>
+      </section>
+
+      <!-- SINE DB 直连统计配置 -->
+      <section v-else-if="activeTab==='sinedb'">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+          <h3 :style="cardTitle">SINE DB 统计</h3>
+          <span :style="badge(sineDbConfigured)">{{ sineDbConfigured ? '已配置' : '未配置' }}</span>
+        </div>
+        <p :style="cardDesc">
+          直连只读 MySQL 访问日志。凭证加密存储于本地 MongoDB，不写入 .config.yaml / .env；密码留空表示保留原值。
+        </p>
+        <div style="display:flex;flex-direction:column;gap:14px;margin-top:14px;max-width:560px">
+          <label :style="field">
+            数据库地址（host:port）
+            <input v-model="sineDbForm.url" placeholder="host:port" :style="input" />
+          </label>
+          <label :style="field">
+            只读账号
+            <input v-model="sineDbForm.user" :style="input" />
+          </label>
+          <label :style="field">
+            密码 <span v-if="sineDbMasked" style="color:#BDBDBD">（当前：{{ sineDbMasked }}）</span>
+            <input v-model="sineDbForm.password" type="password" placeholder="留空保留原值" :style="input" />
+          </label>
+        </div>
+        <div style="margin-top:20px;display:flex;gap:10px">
+          <button :disabled="sineDbBusy" @click="saveSineDbConfig" :style="btnSave">保存</button>
+        </div>
+        <p v-if="sineDbMsg" :style="msgStyle(sineDbMsgType)">{{ sineDbMsg }}</p>
       </section>
 
       <!-- DeepSeek AI 配置 -->

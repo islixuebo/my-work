@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 在宿主机（本机 ARM 或任意架构）构建离线镜像包，供线上无网络环境 docker load 使用。
 # 用法：
-#   ./build.sh amd64          # 默认：构建线上 x64 镜像，导出 release/myamin-images-amd64.tar
+#   ./build.sh amd64          # 默认：构建线上 x64 镜像，导出 deploy/images/myamin-images-amd64.tar
 #   ./build.sh arm64 --local  # 构建本机 arm64 镜像并本地 podman compose up（用于本机验证）
 set -euo pipefail
 
@@ -39,19 +39,19 @@ rmdir server/Asia 2>/dev/null || true
 
 if [ "$LOCAL" = "--local" ]; then
   echo "==> 本地启动 (podman compose, ARCH=$ARCH)"
-  python3 "$ROOT/scripts/config-to-env.py" "$ROOT/config.yaml" "$ROOT/.env"
+  python3 "$ROOT/scripts/config-to-env.py" "$ROOT/.config.yaml" "$ROOT/.env"
   export ARCH
   export DOCKER_HOST="unix:///run/user/$(id -u)/podman/podman.sock"
   podman compose up -d --force-recreate
   echo "本机访问 http://localhost:8088"
 else
   echo "==> 导出离线镜像包"
-  mkdir -p release
+  mkdir -p deploy/images
   podman pull --platform "linux/$ARCH" docker.io/library/caddy:2-alpine
   podman save --format docker-archive \
-    -o "release/myamin-images-$ARCH.tar" \
+    -o "deploy/images/myamin-images-$ARCH.tar" \
     "docker.io/library/mongo:9.0" "docker.io/library/caddy:2-alpine" "myamin-server:$ARCH" "myamin-web:$ARCH"
-  cp compose.yaml config.example.yaml "release/"
-  echo "导出完成：release/myamin-images-$ARCH.tar（连同 compose.yaml/config.example.yaml）"
-  echo "线上部署：docker load -i myamin-images-$ARCH.tar && docker compose up -d"
+  cp compose.yaml config.example.yaml "deploy/"
+  echo "导出完成：deploy/images/myamin-images-$ARCH.tar（连同 deploy/compose.yaml/config.example.yaml）"
+  echo "线上部署：docker load -i deploy/images/myamin-images-$ARCH.tar && docker compose -f deploy/compose.yaml up -d"
 fi

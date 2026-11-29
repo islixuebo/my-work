@@ -310,6 +310,13 @@ export interface SineConfig {
   updatedAt: string
 }
 
+export interface SineDbConfig {
+  url: string
+  user: string
+  passwordMasked: string
+  configured: boolean
+}
+
 export interface SineNameValue {
   name: string
   value: number

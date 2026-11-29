@@ -11,6 +11,7 @@ import RequirementsPage from './components/RequirementsPage.vue'
 import ConfigPage from './components/ConfigPage.vue'
 import MeetingPage from './components/MeetingPage.vue'
 import SineDashboardPage from './components/SineDashboardPage.vue'
+import SineDbDashboardPage from './components/SineDbDashboardPage.vue'
 import AiAccountsPage from './components/AiAccountsPage.vue'
 import CredentialsPage from './components/CredentialsPage.vue'
 import UsersPage from './components/UsersPage.vue'
@@ -157,6 +158,10 @@ function menuBtn(active: boolean, indent = false) {
           :style="menuBtn(tab==='sine')"
         >SINE 访问统计</button>
         <button
+          @click="goTab('sinedb')"
+          :style="menuBtn(tab==='sinedb')"
+        >SINE DB 访问统计</button>
+        <button
           @click="accountOpen = !accountOpen"
           :style="{display:'flex',alignItems:'center',justifyContent:'space-between',width:'100%',textAlign:'left',padding:'10px 14px',border:'none',borderRadius:4,cursor:'pointer',fontSize:13,fontWeight:600,background:'transparent',color:'#242424'}"
         >
@@ -190,6 +195,7 @@ function menuBtn(active: boolean, indent = false) {
         <RequirementsPage v-else-if="tab==='requirements'" />
         <MeetingPage v-else-if="tab==='meeting'" />
         <SineDashboardPage v-else-if="tab==='sine'" />
+        <SineDbDashboardPage v-else-if="tab==='sinedb'" />
         <UsersPage v-else-if="tab==='users'" />
         <AiAccountsPage v-else-if="tab==='aiaccounts'" />
         <CredentialsPage v-else-if="tab==='credentials'" />

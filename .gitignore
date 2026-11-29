@@ -9,7 +9,9 @@ web/dist/
 *.key
 *.log
 .env
-config.yaml
+.config.yaml
+deploy/images/
+deploy/backup/
 
 # 编辑器 / 系统
 .DS_Store

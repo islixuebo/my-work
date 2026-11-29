@@ -1,4 +1,4 @@
-import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo, Release, User, AIPrice, AIOutput, Credential, CredOptions, SineConfig, SineDashboard, SineRisk } from '../types'
+import type { Sprint, Issue, ReconcileResult, JiraConfig, TestResult, AIConfig, TestAIResult, ReportResult, HomeSummary, RelatedProject, TransitionInfo, Meeting, AIOverview, AIAccount, AIPerson, AILink, AIUsage, AIUnlockResult, AICallLog, AIBalanceInfo, Release, User, AIPrice, AIOutput, Credential, CredOptions, SineConfig, SineDbConfig, SineDashboard, SineRisk } from '../types'
 
 const BROWSE = 'https://idv-jira.tcl.com/browse'
 let syncInFlight: Promise<{ ok: boolean; updated: number; full: boolean }> | null = null
@@ -58,7 +58,10 @@ export function jqlSearchUrl(jql: string, baseUrl?: string) {
 
 async function get<T>(path: string): Promise<T> {
   const r = await authFetch(path)
-  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  if (!r.ok) {
+    const body = await r.json().catch(() => null) as { error?: string } | null
+    throw new Error(body?.error || `HTTP ${r.status}`)
+  }
   return parseJSON<T>(r)
 }
 
@@ -406,5 +409,11 @@ export const apiClient = {
   getSineHistory: (start: string, end: string) =>
     get<SineDashboard & { not_refreshed?: boolean }>(`/api/sine/history?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),
   sineAIRisk: (dashboard: SineDashboard) =>
-    send<{ risks: SineRisk[]; error?: string }>('/api/sine/ai-risk', 'POST', dashboard)
+    send<{ risks: SineRisk[]; error?: string }>('/api/sine/ai-risk', 'POST', dashboard),
+
+  getSineDbConfig: () => get<SineDbConfig>('/api/sinedb/config'),
+  updateSineDbConfig: (body: { url: string; user: string; password?: string }) =>
+    send<SineDbConfig>('/api/sinedb/config', 'PUT', body),
+  getSineDbStats: (start: string, end: string) =>
+    get<SineDashboard & { error?: string }>(`/api/sinedb/stats?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
 }
