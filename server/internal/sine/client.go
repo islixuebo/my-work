@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -37,28 +38,53 @@ func New(baseURL, loginPath, username, password, token string) *Client {
 	if loginPath == "" {
 		loginPath = DefaultLoginPath
 	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = proxyFor(baseURL)
 	return &Client{
 		baseURL: baseURL, loginPath: loginPath,
 		username: username, password: password, token: token,
-		http: &http.Client{Timeout: 30 * time.Second},
+		http: &http.Client{Timeout: 30 * time.Second, Transport: transport},
 	}
+}
+
+// proxyFor 显式使用 SINE 目标对应的代理环境变量，避免 NO_PROXY 把 .tcl.com 排除后直连超时。
+func proxyFor(rawURL string) func(*http.Request) (*url.URL, error) {
+	target, err := url.Parse(rawURL)
+	if err != nil || target.Scheme == "" {
+		return http.ProxyFromEnvironment
+	}
+	names := []string{"HTTP_PROXY", "http_proxy"}
+	if strings.EqualFold(target.Scheme, "https") {
+		names = []string{"HTTPS_PROXY", "https_proxy"}
+	}
+	for _, name := range names {
+		value := strings.TrimSpace(os.Getenv(name))
+		if value == "" {
+			continue
+		}
+		proxyURL, err := url.Parse(value)
+		if err == nil && proxyURL.Scheme != "" && proxyURL.Host != "" {
+			return func(*http.Request) (*url.URL, error) { return proxyURL, nil }
+		}
+	}
+	return http.ProxyFromEnvironment
 }
 
 // 原始三级结构（对齐 SINE /ops/access-statistics 响应）。
 type RawRecord struct {
-	Module         string             `json:"module"`
-	ModuleLabel    string             `json:"moduleLabel"`
-	VisitCount     int64              `json:"visitCount"`
-	SubModuleCount int                `json:"subModuleCount"`
-	UserCount      int                `json:"userCount"`
-	SubModules     []RawSubModule     `json:"subModules"`
+	Module         string         `json:"module"`
+	ModuleLabel    string         `json:"moduleLabel"`
+	VisitCount     int64          `json:"visitCount"`
+	SubModuleCount int            `json:"subModuleCount"`
+	UserCount      int            `json:"userCount"`
+	SubModules     []RawSubModule `json:"subModules"`
 }
 type RawSubModule struct {
-	SubModule      string      `json:"subModule"`
-	SubModuleLabel string      `json:"subModuleLabel"`
-	VisitCount     int64       `json:"visitCount"`
-	UserCount      int         `json:"userCount"`
-	Users          []RawUser   `json:"users"`
+	SubModule      string    `json:"subModule"`
+	SubModuleLabel string    `json:"subModuleLabel"`
+	VisitCount     int64     `json:"visitCount"`
+	UserCount      int       `json:"userCount"`
+	Users          []RawUser `json:"users"`
 }
 type RawUser struct {
 	Username   string         `json:"username"`
