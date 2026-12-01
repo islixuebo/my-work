@@ -2,8 +2,9 @@
 .playwright-cli/
 web/.playwright-cli/
 
-# 前端构建产物
+# 前端构建产物与依赖
 web/dist/
+web/node_modules/
 
 # 运行时密钥与本地产物
 *.key
